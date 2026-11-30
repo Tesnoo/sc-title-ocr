@@ -108,17 +108,6 @@
 
       <!-- OCRエンジン状態バッジ -->
       <div class="flex items-center gap-2 self-start sm:self-auto">
-        <button
-          id="downloadIconBtn"
-          type="button"
-          title="タブ・ホーム画面用のアイコン画像(PNG)をダウンロード"
-          class="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-full bg-slate-900 hover:bg-slate-800 border border-slate-800 text-xs font-medium text-slate-300 transition cursor-pointer"
-        >
-          <svg class="w-3.5 h-3.5 text-rose-400" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
-            <path stroke-linecap="round" stroke-linejoin="round" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4" />
-          </svg>
-          <span>アイコン保存</span>
-        </button>
         <div class="inline-flex items-center gap-2 px-3 py-1.5 rounded-full bg-slate-900 border border-slate-800 text-xs font-medium text-slate-300">
           <span id="workerDot" class="w-2 h-2 rounded-full bg-slate-500"></span>
           <span id="workerStatusText">OCR待機中</span>
@@ -252,6 +241,18 @@
               </svg>
               <span>この範囲で再認識</span>
             </button>
+
+            <button
+              id="downloadTxtBtn"
+              type="button"
+              disabled
+              class="hidden inline-flex items-center justify-center gap-2 px-4 py-3 rounded-xl bg-emerald-600 hover:bg-emerald-500 disabled:opacity-40 disabled:cursor-not-allowed text-white font-semibold text-sm shadow-lg shadow-emerald-600/20 transition cursor-pointer"
+            >
+              <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4" />
+              </svg>
+              <span>TXT保存</span>
+            </button>
           </div>
         </div>
 
@@ -274,6 +275,17 @@
                 class="px-2.5 py-1.5 rounded-lg bg-rose-600 hover:bg-rose-500 disabled:opacity-40 text-xs text-white font-medium transition cursor-pointer"
               >
                 すべてコピー
+              </button>
+              <button
+                id="downloadBatchTxtBtn"
+                type="button"
+                disabled
+                class="hidden inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 disabled:opacity-40 text-xs text-white font-medium transition cursor-pointer"
+              >
+                <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                  <path stroke-linecap="round" stroke-linejoin="round" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4" />
+                </svg>
+                <span>TXT保存</span>
               </button>
               <button
                 id="rerunBatchAllBtn"
@@ -517,7 +529,6 @@
       const els = {
         globalDropOverlay: document.getElementById('globalDropOverlay'),
         toastContainer: document.getElementById('toastContainer'),
-        downloadIconBtn: document.getElementById('downloadIconBtn'),
         workerDot: document.getElementById('workerDot'),
         workerStatusText: document.getElementById('workerStatusText'),
         dropZone: document.getElementById('dropZone'),
@@ -536,11 +547,13 @@
         copyStatus: document.getElementById('copyStatus'),
         copyBtn: document.getElementById('copyBtn'),
         rerunBtn: document.getElementById('rerunBtn'),
+        downloadTxtBtn: document.getElementById('downloadTxtBtn'),
         batchCard: document.getElementById('batchCard'),
         batchProgressBadge: document.getElementById('batchProgressBadge'),
         batchOverallBar: document.getElementById('batchOverallBar'),
         batchList: document.getElementById('batchList'),
         copyBatchAllBtn: document.getElementById('copyBatchAllBtn'),
+        downloadBatchTxtBtn: document.getElementById('downloadBatchTxtBtn'),
         rerunBatchAllBtn: document.getElementById('rerunBatchAllBtn'),
         clearBatchBtn: document.getElementById('clearBatchBtn'),
         historyCountBadge: document.getElementById('historyCountBadge'),
@@ -1027,10 +1040,47 @@
       // ==========================================
       // 複数画像バッチ管理・並列キュー処理
       // ==========================================
+      function downloadBatchAsTxt() {
+        if (state.batchItems.length < 2) return;
+        const validTexts = state.batchItems
+          .map(it => (it.text || '').trim())
+          .filter(Boolean);
+
+        if (validTexts.length === 0) {
+          showToast('保存できる認識テキストがありません', 'info');
+          return;
+        }
+
+        // 1行ごとに空行を挟んでテキストを生成
+        const content = validTexts.join('\n\n') + '\n';
+        const now = new Date();
+        const pad = (n) => String(n).padStart(2, '0');
+        const stamp = `${now.getFullYear()}${pad(now.getMonth() + 1)}${pad(now.getDate())}_${pad(now.getHours())}${pad(now.getMinutes())}${pad(now.getSeconds())}`;
+        const fileName = `ripoc_titles_${stamp}.txt`;
+
+        const blob = new Blob([content], { type: 'text/plain;charset=utf-8' });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = fileName;
+        document.body.appendChild(a);
+        a.click();
+        document.body.removeChild(a);
+        setTimeout(() => URL.revokeObjectURL(url), 1000);
+
+        showToast(`${validTexts.length}件を ${fileName} として保存しました！`, 'success');
+      }
+
       function updateBatchHeaderUI() {
         const total = state.batchItems.length;
+        const isMulti = total >= 2;
+
         if (total === 0) {
           els.batchCard.classList.add('hidden');
+          els.downloadTxtBtn.classList.add('hidden');
+          els.downloadTxtBtn.disabled = true;
+          els.downloadBatchTxtBtn.classList.add('hidden');
+          els.downloadBatchTxtBtn.disabled = true;
           return;
         }
 
@@ -1045,6 +1095,12 @@
         const hasText = state.batchItems.some(it => it.text && it.text.trim().length > 0);
         els.copyBatchAllBtn.disabled = !hasText;
         els.rerunBatchAllBtn.disabled = state.activeJobs > 0 || state.pendingQueue.length > 0;
+
+        // 2枚以上アップロードされたときだけTXTダウンロードボタンを表示
+        els.downloadTxtBtn.classList.toggle('hidden', !isMulti);
+        els.downloadTxtBtn.disabled = !hasText;
+        els.downloadBatchTxtBtn.classList.toggle('hidden', !isMulti);
+        els.downloadBatchTxtBtn.disabled = !hasText;
       }
 
       function renderBatchList() {
@@ -1629,17 +1685,9 @@
         showToast('一括読み込みリストをクリアしました', 'info');
       });
 
-      // アイコンPNG保存ボタン
-      els.downloadIconBtn.addEventListener('click', () => {
-        if (!state.appIconDataUrl) return;
-        const a = document.createElement('a');
-        a.href = state.appIconDataUrl;
-        a.download = 'favicon.png';
-        document.body.appendChild(a);
-        a.click();
-        document.body.removeChild(a);
-        showToast('favicon.png（512×512）を保存しました！', 'success');
-      });
+      // 2枚以上読み込み時のTXTダウンロードボタン
+      els.downloadTxtBtn.addEventListener('click', downloadBatchAsTxt);
+      els.downloadBatchTxtBtn.addEventListener('click', downloadBatchAsTxt);
 
       // 履歴一括コピー＆クリア
       els.copyAllHistoryBtn.addEventListener('click', async () => {
