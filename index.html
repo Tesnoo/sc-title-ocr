@@ -1,4 +1,6 @@
-<!-- ... existing code ... -->
+<!DOCTYPE html>
+<html lang="ja" class="dark">
+<head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
   <meta name="apple-mobile-web-app-capable" content="yes">
@@ -6,10 +8,629 @@
   <meta name="apple-mobile-web-app-title" content="タイトル抽出">
   <meta name="theme-color" content="#0f172a">
   <title>スクショ タイトル抽出ツール (Screenshot Title OCR)</title>
+
+  <!-- Google Fonts: Inter & Noto Sans JP -->
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Noto+Sans+JP:wght@400;500;700&display=swap" rel="stylesheet">
+
   <!-- Tailwind CSS (CDN) -->
-<!-- ... existing code ... -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script>
+    tailwind.config = {
+      darkMode: 'class',
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['Inter', 'Noto Sans JP', 'sans-serif'],
+          },
+        },
+      },
+    };
+  </script>
+
+  <!-- Tesseract.js v5 (ブラウザ内完結OCRエンジン) -->
+  <script src="https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js"></script>
+</head>
+<body class="bg-slate-950 text-slate-100 font-sans antialiased min-h-screen selection:bg-rose-500/30 selection:text-rose-200">
+
+  <!-- トースト通知コンテナ -->
+  <div id="toastContainer" class="fixed bottom-4 right-4 z-50 flex flex-col gap-2 pointer-events-none max-w-[90vw]"></div>
+
+  <!-- メインコンテナ -->
+  <div class="max-w-6xl mx-auto px-4 py-5 sm:px-6 lg:px-8">
+
+    <!-- ヘッダー -->
+    <header class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 pb-5 mb-6 border-b border-slate-800/80">
+      <div class="flex items-center gap-3">
+        <div class="w-10 h-10 rounded-xl bg-gradient-to-br from-rose-500 to-amber-500 flex items-center justify-center shadow-lg shadow-rose-500/20 shrink-0">
+          <svg class="w-5 h-5 text-white" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M3 7V5a2 2 0 012-2h2m10 0h2a2 2 0 012 2v2m0 10v2a2 2 0 01-2 2h-2M7 21H5a2 2 0 01-2-2v-2" />
+            <path stroke-linecap="round" stroke-linejoin="round" d="M7 10h10M7 14h6" />
+          </svg>
+        </div>
+        <div>
+          <h1 class="text-lg sm:text-xl font-bold tracking-tight text-white">スクショ タイトル抽出ツール</h1>
+          <p class="text-xs text-slate-400">iPhone 17e 領域指定・ブラウザ完結OCR（画像は外部送信されません）</p>
+        </div>
+      </div>
+
+      <!-- OCRエンジン状態バッジ -->
+      <div class="flex items-center gap-2 self-start sm:self-auto">
+        <div class="inline-flex items-center gap-2 px-3 py-1.5 rounded-full bg-slate-900 border border-slate-800 text-xs font-medium text-slate-300">
+          <span id="workerDot" class="w-2 h-2 rounded-full bg-slate-500"></span>
+          <span id="workerStatusText">OCR待機中</span>
+        </div>
+      </div>
+    </header>
+
+    <!-- メイン2カラムレイアウト -->
+    <main class="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+
+      <!-- 左カラム：ドロップゾーン・抽出結果・履歴 -->
+      <section class="lg:col-span-7 flex flex-col gap-5">
+
+        <!-- ドロップゾーン -->
+        <div
+          id="dropZone"
+          tabindex="0"
+          role="button"
+          aria-label="スクリーンショットをドロップまたは選択"
+          class="group relative rounded-2xl border-2 border-dashed border-slate-700 hover:border-rose-500/80 bg-slate-900/60 hover:bg-slate-900/90 transition-all duration-200 p-6 sm:p-8 text-center cursor-pointer focus:outline-none focus:ring-2 focus:ring-rose-500/60"
+        >
+          <input id="fileInput" type="file" accept="image/*" multiple class="hidden" />
+
+          <div class="flex flex-col items-center justify-center gap-3 pointer-events-none">
+            <div class="w-12 h-12 rounded-2xl bg-slate-800 group-hover:bg-rose-500/15 group-hover:text-rose-400 text-slate-400 flex items-center justify-center transition-colors">
+              <svg class="w-6 h-6" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M3 16.5v2.25A2.25 2.25 0 005.25 21h13.5A2.25 2.25 0 0021 18.75V16.5m-13.5-9L12 3m0 0l4.5 4.5M12 3v13.5" />
+              </svg>
+            </div>
+            <div class="space-y-1">
+              <p class="text-sm sm:text-base font-semibold text-slate-200">
+                スクショをドラッグ＆ドロップ
+              </p>
+              <p class="text-xs text-slate-400">
+                クリックして選択 / 複数枚一括対応 / <kbd class="px-1.5 py-0.5 rounded bg-slate-800 border border-slate-700 text-slate-300 font-mono text-[11px]">Ctrl+V</kbd> で貼り付け可能
+              </p>
+            </div>
+          </div>
+
+          <!-- 処理中オーバーレイ -->
+          <div id="progressOverlay" class="hidden absolute inset-0 rounded-2xl bg-slate-950/85 backdrop-blur-sm flex flex-col items-center justify-center p-6 z-10">
+            <div class="w-full max-w-xs space-y-3 text-center">
+              <div class="flex items-center justify-center gap-2 text-rose-400 font-semibold text-sm">
+                <svg class="w-4 h-4 animate-spin" fill="none" viewBox="0 0 24 24">
+                  <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle>
+                  <path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8v4a4 4 0 00-4 4H4z"></path>
+                </svg>
+                <span id="progressLabel">文字を認識しています...</span>
+              </div>
+              <div class="w-full h-2 bg-slate-800 rounded-full overflow-hidden">
+                <div id="progressBar" class="h-full bg-gradient-to-r from-rose-500 to-amber-400 rounded-full transition-all duration-150" style="width: 0%"></div>
+              </div>
+              <p id="firstLoadNote" class="hidden text-[11px] text-slate-400">
+                ※初回のみ日本語OCR辞書データをダウンロードするため数秒かかります
+              </p>
+            </div>
+          </div>
+        </div>
+
+        <!-- 抽出結果カード -->
+        <div class="rounded-2xl bg-slate-900/80 border border-slate-800 p-5 space-y-4 shadow-xl shadow-black/20">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <div class="flex items-center gap-2">
+              <svg class="w-4 h-4 text-rose-400" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" />
+              </svg>
+              <h2 class="text-sm sm:text-base font-bold text-white">抽出された動画タイトル</h2>
+            </div>
+
+            <label class="inline-flex items-center gap-2 text-xs text-slate-300 cursor-pointer select-none">
+              <input id="autoCopyToggle" type="checkbox" checked class="w-4 h-4 rounded accent-rose-500 cursor-pointer" />
+              <span>認識完了時に自動でコピー</span>
+            </label>
+          </div>
+
+          <!-- 切り抜き画像プレビュー -->
+          <div class="rounded-xl bg-slate-950/90 border border-slate-800/90 p-3 space-y-2.5">
+            <div class="flex flex-wrap items-center justify-between gap-2 text-xs">
+              <span class="text-slate-400 font-medium">認識対象（切り抜き領域）</span>
+              <div class="flex items-center gap-2.5">
+                <span id="preprocessBadge" class="hidden px-2 py-0.5 rounded-md bg-slate-800 text-slate-300 text-[11px] font-medium"></span>
+                <label class="inline-flex items-center gap-1.5 text-slate-300 cursor-pointer select-none">
+                  <input id="showProcessedToggle" type="checkbox" class="w-3.5 h-3.5 rounded accent-rose-500 cursor-pointer" />
+                  <span class="text-[11px]">前処理後の画像を表示</span>
+                </label>
+              </div>
+            </div>
+
+            <div class="min-h-[88px] max-h-[200px] rounded-lg bg-slate-900/70 flex items-center justify-center overflow-hidden p-2">
+              <img id="croppedPreviewImg" alt="切り抜きプレビュー" class="hidden max-w-full max-h-[180px] object-contain rounded shadow" />
+              <span id="croppedPlaceholder" class="text-xs text-slate-500">画像を読み込むとここに切り抜き結果が表示されます</span>
+            </div>
+          </div>
+
+          <!-- テキスト出力＆編集エリア -->
+          <div class="space-y-2">
+            <textarea
+              id="resultText"
+              rows="3"
+              placeholder="ここに抽出された動画タイトルが表示されます（手動で微修正も可能です）"
+              class="w-full rounded-xl bg-slate-950 border border-slate-800 focus:border-rose-500 focus:ring-2 focus:ring-rose-500/20 px-4 py-3 text-sm sm:text-base text-white placeholder-slate-600 focus:outline-none resize-y transition"
+            ></textarea>
+
+            <div class="flex items-center justify-between text-xs px-1">
+              <span id="charCount" class="text-slate-400">0 文字</span>
+              <span id="copyStatus" class="text-emerald-400 font-medium opacity-0 transition-opacity duration-200">✓ コピーしました</span>
+            </div>
+          </div>
+
+          <!-- アクションボタン -->
+          <div class="flex flex-col sm:flex-row gap-2.5 pt-1">
+            <button
+              id="copyBtn"
+              type="button"
+              class="flex-1 inline-flex items-center justify-center gap-2 px-5 py-3 rounded-xl bg-rose-600 hover:bg-rose-500 active:scale-[0.99] text-white font-semibold text-sm shadow-lg shadow-rose-600/25 transition cursor-pointer"
+            >
+              <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M8 5H6a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2v-1M8 5a2 2 0 002 2h2a2 2 0 002-2M8 5a2 2 0 012-2h2a2 2 0 012 2m0 0h2a2 2 0 012 2v3m2 4H10m0 0l3-3m-3 3l3 3" />
+              </svg>
+              <span>クリップボードにコピー</span>
+            </button>
+
+            <button
+              id="rerunBtn"
+              type="button"
+              disabled
+              class="inline-flex items-center justify-center gap-2 px-4 py-3 rounded-xl bg-slate-800 hover:bg-slate-700 disabled:opacity-40 disabled:cursor-not-allowed text-slate-200 font-medium text-sm border border-slate-700 transition cursor-pointer"
+            >
+              <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15" />
+              </svg>
+              <span>この範囲で再認識</span>
+            </button>
+          </div>
+        </div>
+
+        <!-- 抽出履歴カード -->
+        <div class="rounded-2xl bg-slate-900/80 border border-slate-800 p-5 space-y-3">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <h2 class="text-sm font-bold text-white flex items-center gap-2">
+              <svg class="w-4 h-4 text-amber-400" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z" />
+              </svg>
+              <span>抽出履歴</span>
+              <span id="historyCountBadge" class="px-2 py-0.5 rounded-full bg-slate-800 text-slate-400 text-[11px] font-medium">0</span>
+            </h2>
+
+            <div class="flex items-center gap-2">
+              <button
+                id="copyAllHistoryBtn"
+                type="button"
+                class="px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs text-slate-300 font-medium transition cursor-pointer disabled:opacity-40"
+                disabled
+              >
+                すべてコピー
+              </button>
+              <button
+                id="clearHistoryBtn"
+                type="button"
+                class="px-2.5 py-1.5 rounded-lg bg-slate-800/70 hover:bg-rose-950/60 hover:text-rose-300 text-xs text-slate-400 font-medium transition cursor-pointer disabled:opacity-40"
+                disabled
+              >
+                クリア
+              </button>
+            </div>
+          </div>
+
+          <div id="historyList" class="space-y-2 max-h-[300px] overflow-y-auto pr-1">
+            <p class="text-xs text-slate-500 text-center py-4">まだ履歴はありません</p>
+          </div>
+        </div>
+      </section>
+
+      <!-- 右カラム：認識領域プレビュー＆詳細設定 -->
+      <aside class="lg:col-span-5 flex flex-col gap-5">
+
+        <!-- 領域設定＆ビジュアルプレビュー -->
+        <div class="rounded-2xl bg-slate-900/80 border border-slate-800 p-5 space-y-4">
+          <div class="flex items-center justify-between gap-2">
+            <h2 class="text-sm sm:text-base font-bold text-white flex items-center gap-2">
+              <svg class="w-4 h-4 text-rose-400" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M4 8V4m0 0h4M4 4l5 5m11-1V4m0 0h-4m4 0l-5 5M4 16v4m0 0h4m-4 0l5-5m11 5l-5-5m5 5v-4m0 4h-4" />
+              </svg>
+              <span>取得領域の調整</span>
+            </h2>
+            <button
+              id="resetCropBtn"
+              type="button"
+              class="px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-[11px] font-medium text-slate-300 transition cursor-pointer"
+            >
+              iPhone 17e 初期値
+            </button>
+          </div>
+
+          <!-- スクショ全体プレビュー＋領域オーバーレイ -->
+          <div class="flex justify-center bg-slate-950 rounded-xl p-3 border border-slate-800/80">
+            <div id="previewWrapper" class="relative inline-block max-w-full overflow-hidden rounded-lg select-none" style="max-height: 360px;">
+              <!-- 画像未読込時のiPhone 17e ガイドモック -->
+              <div id="guideMock" class="w-[165px] h-[358px] bg-amber-400/90 rounded-lg relative flex flex-col items-center justify-between py-12 text-slate-950 font-bold text-xs shadow-inner">
+                <span class="opacity-70">無視する領域</span>
+                <span class="opacity-70">無視する領域</span>
+              </div>
+
+              <!-- 実際のアップロード画像 -->
+              <img id="fullPreviewImg" alt="スクリーンショット全体" class="hidden block max-h-[358px] w-auto max-w-full object-contain rounded-lg" />
+
+              <!-- 無視領域マスク（上下左右） -->
+              <div id="maskTop" class="absolute left-0 right-0 top-0 bg-slate-950/65 pointer-events-none"></div>
+              <div id="maskBottom" class="absolute left-0 right-0 bottom-0 bg-slate-950/65 pointer-events-none"></div>
+              <div id="maskLeft" class="absolute left-0 bg-slate-950/65 pointer-events-none"></div>
+              <div id="maskRight" class="absolute right-0 bg-slate-950/65 pointer-events-none"></div>
+
+              <!-- 取得領域の赤枠 -->
+              <div id="cropBox" class="absolute border-2 border-rose-500 bg-rose-500/15 pointer-events-none flex items-center justify-center">
+                <span id="cropBoxLabel" class="px-1.5 py-0.5 rounded bg-rose-600/90 text-[10px] font-bold text-white shadow">取得領域</span>
+              </div>
+            </div>
+          </div>
+
+          <!-- スライダーコントロール -->
+          <div class="space-y-3 pt-1">
+            <!-- 上端 -->
+            <div class="space-y-1">
+              <div class="flex justify-between text-xs">
+                <label for="cropTopRange" class="text-slate-300 font-medium">上端 (Top)</label>
+                <span id="cropTopVal" class="font-mono text-rose-400 font-semibold">37.2%</span>
+              </div>
+              <input id="cropTopRange" type="range" min="0" max="95" step="0.1" value="37.2" class="w-full accent-rose-500 cursor-pointer" />
+            </div>
+
+            <!-- 下端 -->
+            <div class="space-y-1">
+              <div class="flex justify-between text-xs">
+                <label for="cropBottomRange" class="text-slate-300 font-medium">下端 (Bottom)</label>
+                <span id="cropBottomVal" class="font-mono text-rose-400 font-semibold">50.1%</span>
+              </div>
+              <input id="cropBottomRange" type="range" min="5" max="100" step="0.1" value="50.1" class="w-full accent-rose-500 cursor-pointer" />
+            </div>
+
+            <!-- 左右マージン（2列） -->
+            <div class="grid grid-cols-2 gap-3 pt-1">
+              <div class="space-y-1">
+                <div class="flex justify-between text-xs">
+                  <label for="cropLeftRange" class="text-slate-400">左端 (Left)</label>
+                  <span id="cropLeftVal" class="font-mono text-slate-300">0.0%</span>
+                </div>
+                <input id="cropLeftRange" type="range" min="0" max="45" step="0.5" value="0" class="w-full accent-slate-400 cursor-pointer" />
+              </div>
+              <div class="space-y-1">
+                <div class="flex justify-between text-xs">
+                  <label for="cropRightRange" class="text-slate-400">右端 (Right)</label>
+                  <span id="cropRightVal" class="font-mono text-slate-300">100.0%</span>
+                </div>
+                <input id="cropRightRange" type="range" min="55" max="100" step="0.5" value="100" class="w-full accent-slate-400 cursor-pointer" />
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- OCR・整形オプション -->
+        <div class="rounded-2xl bg-slate-900/80 border border-slate-800 p-5 space-y-4">
+          <h2 class="text-sm font-bold text-white flex items-center gap-2">
+            <svg class="w-4 h-4 text-slate-400" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M10.325 4.317c.426-1.756 2.924-1.756 3.35 0a1.724 1.724 0 002.573 1.066c1.543-.94 3.31.826 2.37 2.37a1.724 1.724 0 001.065 2.572c1.756.426 1.756 2.924 0 3.35a1.724 1.724 0 00-1.066 2.573c.94 1.543-.826 3.31-2.37 2.37a1.724 1.724 0 00-2.572 1.065c-.426 1.756-2.924 1.756-3.35 0a1.724 1.724 0 00-2.573-1.066c-1.543.94-3.31-.826-2.37-2.37a1.724 1.724 0 00-1.065-2.572c-1.756-.426-1.756-2.924 0-3.35a1.724 1.724 0 001.066-2.573c-.94-1.543.826-3.31 2.37-2.37.996.608 2.296.07 2.572-1.065z" />
+              <path stroke-linecap="round" stroke-linejoin="round" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z" />
+            </svg>
+            <span>OCR・テキスト整形設定</span>
+          </h2>
+
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <!-- 認識言語 -->
+            <div class="space-y-1">
+              <label for="langSelect" class="block text-xs text-slate-400">認識言語</label>
+              <select id="langSelect" class="w-full rounded-xl bg-slate-950 border border-slate-800 px-3 py-2 text-xs text-slate-200 focus:outline-none focus:border-rose-500">
+                <option value="jpn+eng">日本語 ＋ 英語 (推奨)</option>
+                <option value="jpn">日本語のみ</option>
+                <option value="eng">英語のみ</option>
+              </select>
+            </div>
+
+            <!-- 画像前処理モード -->
+            <div class="space-y-1">
+              <label for="preprocessSelect" class="block text-xs text-slate-400">画像前処理（背景正規化）</label>
+              <select id="preprocessSelect" class="w-full rounded-xl bg-slate-950 border border-slate-800 px-3 py-2 text-xs text-slate-200 focus:outline-none focus:border-rose-500">
+                <option value="auto">自動判定（おすすめ）</option>
+                <option value="light">ライト背景（暗い文字）</option>
+                <option value="dark">ダーク背景（白文字反転）</option>
+                <option value="none">前処理なし（元画像）</option>
+              </select>
+            </div>
+          </div>
+
+          <div class="space-y-2.5 pt-1">
+            <label class="flex items-center gap-2.5 text-xs text-slate-300 cursor-pointer select-none">
+              <input id="removeJpSpacesToggle" type="checkbox" checked class="w-4 h-4 rounded accent-rose-500 cursor-pointer" />
+              <span>日本語間の不要なスペースを自動除去</span>
+            </label>
+
+            <label class="flex items-center gap-2.5 text-xs text-slate-300 cursor-pointer select-none">
+              <input id="joinLinesToggle" type="checkbox" checked class="w-4 h-4 rounded accent-rose-500 cursor-pointer" />
+              <span>複数行のタイトルを1行に結合する</span>
+            </label>
+          </div>
+        </div>
+      </aside>
+    </main>
+  </div>
+
+  <script>
+    (() => {
       // ==========================================
-      // Canvasによる切り抜き＆前処理パイプライン
+      // 定数・デフォルト設定（iPhone 17e ガイド比率）
+      // ==========================================
+      const STORAGE_KEY = 'sc_title_ocr_settings_v2';
+      const DEFAULT_CROP = {
+        top: 37.2,
+        bottom: 50.1,
+        left: 0.0,
+        right: 100.0
+      };
+
+      // アプリケーション状態
+      const state = {
+        crop: { ...DEFAULT_CROP },
+        lang: 'jpn+eng',
+        preprocess: 'auto',
+        autoCopy: true,
+        removeJpSpaces: true,
+        joinLines: true,
+        showProcessed: false,
+        currentImage: null,
+        lastRawDataUrl: '',
+        lastProcDataUrl: '',
+        worker: null,
+        workerLang: null,
+        isBusy: false,
+        history: []
+      };
+
+      // DOM要素参照
+      const els = {
+        toastContainer: document.getElementById('toastContainer'),
+        workerDot: document.getElementById('workerDot'),
+        workerStatusText: document.getElementById('workerStatusText'),
+        dropZone: document.getElementById('dropZone'),
+        fileInput: document.getElementById('fileInput'),
+        progressOverlay: document.getElementById('progressOverlay'),
+        progressLabel: document.getElementById('progressLabel'),
+        progressBar: document.getElementById('progressBar'),
+        firstLoadNote: document.getElementById('firstLoadNote'),
+        autoCopyToggle: document.getElementById('autoCopyToggle'),
+        preprocessBadge: document.getElementById('preprocessBadge'),
+        showProcessedToggle: document.getElementById('showProcessedToggle'),
+        croppedPreviewImg: document.getElementById('croppedPreviewImg'),
+        croppedPlaceholder: document.getElementById('croppedPlaceholder'),
+        resultText: document.getElementById('resultText'),
+        charCount: document.getElementById('charCount'),
+        copyStatus: document.getElementById('copyStatus'),
+        copyBtn: document.getElementById('copyBtn'),
+        rerunBtn: document.getElementById('rerunBtn'),
+        historyCountBadge: document.getElementById('historyCountBadge'),
+        copyAllHistoryBtn: document.getElementById('copyAllHistoryBtn'),
+        clearHistoryBtn: document.getElementById('clearHistoryBtn'),
+        historyList: document.getElementById('historyList'),
+        resetCropBtn: document.getElementById('resetCropBtn'),
+        guideMock: document.getElementById('guideMock'),
+        fullPreviewImg: document.getElementById('fullPreviewImg'),
+        maskTop: document.getElementById('maskTop'),
+        maskBottom: document.getElementById('maskBottom'),
+        maskLeft: document.getElementById('maskLeft'),
+        maskRight: document.getElementById('maskRight'),
+        cropBox: document.getElementById('cropBox'),
+        cropBoxLabel: document.getElementById('cropBoxLabel'),
+        cropTopRange: document.getElementById('cropTopRange'),
+        cropBottomRange: document.getElementById('cropBottomRange'),
+        cropLeftRange: document.getElementById('cropLeftRange'),
+        cropRightRange: document.getElementById('cropRightRange'),
+        cropTopVal: document.getElementById('cropTopVal'),
+        cropBottomVal: document.getElementById('cropBottomVal'),
+        cropLeftVal: document.getElementById('cropLeftVal'),
+        cropRightVal: document.getElementById('cropRightVal'),
+        langSelect: document.getElementById('langSelect'),
+        preprocessSelect: document.getElementById('preprocessSelect'),
+        removeJpSpacesToggle: document.getElementById('removeJpSpacesToggle'),
+        joinLinesToggle: document.getElementById('joinLinesToggle')
+      };
+
+      // ==========================================
+      // ユーティリティ（トースト・クリップボード・設定保存）
+      // ==========================================
+      function showToast(message, type = 'info') {
+        const toast = document.createElement('div');
+        const colors = {
+          success: 'bg-emerald-950/95 border-emerald-700/80 text-emerald-200',
+          error: 'bg-rose-950/95 border-rose-700/80 text-rose-200',
+          info: 'bg-slate-900/95 border-slate-700 text-slate-200'
+        };
+        toast.className = `pointer-events-auto px-4 py-2.5 rounded-xl border text-xs sm:text-sm font-medium shadow-xl backdrop-blur-md transition-all duration-200 translate-y-2 opacity-0 ${colors[type] || colors.info}`;
+        toast.textContent = message;
+        els.toastContainer.appendChild(toast);
+
+        requestAnimationFrame(() => {
+          toast.classList.remove('translate-y-2', 'opacity-0');
+        });
+
+        setTimeout(() => {
+          toast.classList.add('opacity-0', 'translate-y-1');
+          setTimeout(() => toast.remove(), 220);
+        }, 2800);
+      }
+
+      // iFrame環境・通常ブラウザ両対応のクリップボードコピー
+      async function copyToClipboard(text) {
+        if (!text) return false;
+        try {
+          // まずは互換性の高い execCommand 方式を試行
+          const textarea = document.createElement('textarea');
+          textarea.value = text;
+          textarea.setAttribute('readonly', '');
+          textarea.style.position = 'fixed';
+          textarea.style.top = '-9999px';
+          textarea.style.left = '-9999px';
+          document.body.appendChild(textarea);
+          textarea.select();
+          textarea.setSelectionRange(0, text.length);
+          const ok = document.execCommand('copy');
+          document.body.removeChild(textarea);
+          if (ok) return true;
+        } catch (e) {
+          // fallback below
+        }
+
+        // フォールバックとして Clipboard API を試行
+        try {
+          if (navigator.clipboard && navigator.clipboard.writeText) {
+            await navigator.clipboard.writeText(text);
+            return true;
+          }
+        } catch (e) {
+          return false;
+        }
+        return false;
+      }
+
+      let copyStatusTimer = null;
+      function flashCopyStatus(text = '✓ コピーしました') {
+        els.copyStatus.textContent = text;
+        els.copyStatus.classList.remove('opacity-0');
+        clearTimeout(copyStatusTimer);
+        copyStatusTimer = setTimeout(() => {
+          els.copyStatus.classList.add('opacity-0');
+        }, 2400);
+      }
+
+      function setWorkerBadge(text, dotColorClass) {
+        els.workerStatusText.textContent = text;
+        els.workerDot.className = `w-2 h-2 rounded-full ${dotColorClass}`;
+      }
+
+      function saveSettings() {
+        try {
+          const payload = {
+            crop: state.crop,
+            lang: state.lang,
+            preprocess: state.preprocess,
+            autoCopy: state.autoCopy,
+            removeJpSpaces: state.removeJpSpaces,
+            joinLines: state.joinLines
+          };
+          localStorage.setItem(STORAGE_KEY, JSON.stringify(payload));
+        } catch (e) {
+          // localStorage利用不可時は無視
+        }
+      }
+
+      function loadSettings() {
+        try {
+          const raw = localStorage.getItem(STORAGE_KEY);
+          if (raw) {
+            const parsed = JSON.parse(raw);
+            if (parsed.crop) {
+              state.crop = {
+                top: clamp(Number(parsed.crop.top), 0, 95),
+                bottom: clamp(Number(parsed.crop.bottom), 5, 100),
+                left: clamp(Number(parsed.crop.left), 0, 45),
+                right: clamp(Number(parsed.crop.right), 55, 100)
+              };
+            }
+            if (parsed.lang) state.lang = parsed.lang;
+            if (parsed.preprocess) state.preprocess = parsed.preprocess;
+            if (typeof parsed.autoCopy === 'boolean') state.autoCopy = parsed.autoCopy;
+            if (typeof parsed.removeJpSpaces === 'boolean') state.removeJpSpaces = parsed.removeJpSpaces;
+            if (typeof parsed.joinLines === 'boolean') state.joinLines = parsed.joinLines;
+          }
+        } catch (e) {
+          // デフォルト値のまま継続
+        }
+
+        // UIへ反映
+        els.cropTopRange.value = state.crop.top;
+        els.cropBottomRange.value = state.crop.bottom;
+        els.cropLeftRange.value = state.crop.left;
+        els.cropRightRange.value = state.crop.right;
+        els.langSelect.value = state.lang;
+        els.preprocessSelect.value = state.preprocess;
+        els.autoCopyToggle.checked = state.autoCopy;
+        els.removeJpSpacesToggle.checked = state.removeJpSpaces;
+        els.joinLinesToggle.checked = state.joinLines;
+
+        updateCropOverlayUI();
+      }
+
+      function clamp(val, min, max) {
+        if (Number.isNaN(val)) return min;
+        return Math.min(max, Math.max(min, val));
+      }
+
+      function updateCharCount() {
+        const len = els.resultText.value.length;
+        els.charCount.textContent = `${len} 文字`;
+      }
+
+      // ==========================================
+      // プレビュー領域の赤枠＆マスク描画
+      // ==========================================
+      function updateCropOverlayUI() {
+        const { top, bottom, left, right } = state.crop;
+
+        els.cropTopVal.textContent = `${top.toFixed(1)}%`;
+        els.cropBottomVal.textContent = `${bottom.toFixed(1)}%`;
+        els.cropLeftVal.textContent = `${left.toFixed(1)}%`;
+        els.cropRightVal.textContent = `${right.toFixed(1)}%`;
+
+        els.maskTop.style.height = `${top}%`;
+        els.maskBottom.style.height = `${100 - bottom}%`;
+
+        els.maskLeft.style.top = `${top}%`;
+        els.maskLeft.style.height = `${bottom - top}%`;
+        els.maskLeft.style.width = `${left}%`;
+
+        els.maskRight.style.top = `${top}%`;
+        els.maskRight.style.height = `${bottom - top}%`;
+        els.maskRight.style.width = `${100 - right}%`;
+
+        els.cropBox.style.top = `${top}%`;
+        els.cropBox.style.height = `${bottom - top}%`;
+        els.cropBox.style.left = `${left}%`;
+        els.cropBox.style.width = `${right - left}%`;
+
+        // 枠が極端に細いときはラベルを非表示
+        els.cropBoxLabel.classList.toggle('hidden', (bottom - top) < 7);
+
+        // すでに画像が読み込まれていれば切り抜きプレビューをリアルタイム更新
+        if (state.currentImage) {
+          const { rawDataUrl, procDataUrl, modeLabel } = prepareCropCanvas(state.currentImage);
+          state.lastRawDataUrl = rawDataUrl;
+          state.lastProcDataUrl = procDataUrl;
+          refreshCroppedPreview(modeLabel);
+        }
+      }
+
+      function refreshCroppedPreview(modeLabel) {
+        if (!state.lastRawDataUrl) return;
+        els.croppedPreviewImg.src = state.showProcessed ? state.lastProcDataUrl : state.lastRawDataUrl;
+        els.croppedPreviewImg.classList.remove('hidden');
+        els.croppedPlaceholder.classList.add('hidden');
+        if (modeLabel) {
+          els.preprocessBadge.textContent = modeLabel;
+          els.preprocessBadge.classList.remove('hidden');
+        }
+      }
+
+      // ==========================================
+      // Canvasによる切り抜き＆高精度前処理パイプライン
       // ==========================================
       function prepareCropCanvas(img) {
         const natW = img.naturalWidth;
@@ -28,7 +649,7 @@
         rawCtx.drawImage(img, sx, sy, sw, sh, 0, 0, sw, sh);
         const rawDataUrl = rawCanvas.toDataURL('image/png');
 
-        // OCRに最適な文字サイズへスケーリング（極端に小さい場合は拡大、巨大すぎる場合は適正化）
+        // OCRに最適な文字サイズへスケーリング（小さすぎれば拡大、大きすぎれば適正サイズへ）
         let scale = 1;
         if (sh < 140) {
           scale = Math.min(3, Math.ceil(220 / sh));
@@ -38,7 +659,6 @@
         const scaledW = Math.max(1, Math.round(sw * scale));
         const scaledH = Math.max(1, Math.round(sh * scale));
 
-        // 作業用キャンバスへ描画
         const workCanvas = document.createElement('canvas');
         workCanvas.width = scaledW;
         workCanvas.height = scaledH;
@@ -63,52 +683,70 @@
             hist[Math.min(255, Math.max(0, Math.round(lum)))]++;
           }
 
-          // 外周4pxの輝度から「背景色」を推定（大きな文字面積に引っ張られないようにする）
-          let borderSum = 0;
+          // 外周ピクセルのヒストグラムから「背景色の中央値」を推定（赤背景や大文字に引っ張られない）
+          const borderHist = new Uint32Array(256);
           let borderCount = 0;
           const borderThickness = Math.max(1, Math.min(4, Math.floor(Math.min(scaledW, scaledH) * 0.08)));
           for (let y = 0; y < scaledH; y++) {
             for (let x = 0; x < scaledW; x++) {
               if (y < borderThickness || y >= scaledH - borderThickness || x < borderThickness || x >= scaledW - borderThickness) {
-                borderSum += lumArray[y * scaledW + x];
+                const v = Math.min(255, Math.max(0, Math.round(lumArray[y * scaledW + x])));
+                borderHist[v]++;
                 borderCount++;
               }
             }
           }
-          const borderLum = borderCount > 0 ? borderSum / borderCount : 128;
 
-          // 5%点（最も暗い文字/影）と95%点（最も明るいハイライト/白文字）を取得
-          let cum = 0;
-          let p5 = 0;
-          let p95 = 255;
-          const target5 = pixelCount * 0.05;
-          const target95 = pixelCount * 0.95;
-          for (let v = 0; v < 256; v++) {
-            cum += hist[v];
-            if (cum <= target5) p5 = v;
-            if (cum <= target95) p95 = v;
+          let borderLum = 128;
+          if (borderCount > 0) {
+            let bCum = 0;
+            const bHalf = borderCount * 0.5;
+            for (let v = 0; v < 256; v++) {
+              bCum += borderHist[v];
+              if (bCum >= bHalf) {
+                borderLum = v;
+                break;
+              }
+            }
           }
 
-          // ダークモード判定：外周が暗く(95未満)、かつ内部に明るい文字(外周+45以上)が存在する場合のみ反転
+          // 0.5%点（最も暗い文字）と 99.5%点（最も明るい文字）を取得（短いタイトルにも対応）
+          let cum = 0;
+          let pLow = 0;
+          let pHigh = 255;
+          const targetLow = pixelCount * 0.005;
+          const targetHigh = pixelCount * 0.995;
+          for (let v = 0; v < 256; v++) {
+            cum += hist[v];
+            if (cum <= targetLow) pLow = v;
+            if (cum <= targetHigh) pHigh = v;
+          }
+
+          // 背景と文字のコントラスト方向でダークモード（暗背景＋明文字）を正確に判定
+          const brightContrast = pHigh - borderLum;
+          const darkContrast = borderLum - pLow;
+          const isDarkAuto = borderLum < 120 && brightContrast > 40 && brightContrast > darkContrast;
+
           const shouldInvert =
             state.preprocess === 'dark' ||
-            (state.preprocess === 'auto' && borderLum < 95 && (p95 - borderLum) > 45);
+            (state.preprocess === 'auto' && isDarkAuto);
 
           modeLabel = shouldInvert
             ? (state.preprocess === 'auto' ? '自動: ダーク反転正規化' : 'ダーク反転正規化')
             : (state.preprocess === 'auto' ? '自動: ライト正規化' : 'ライト正規化');
 
-          // オートレベル正規化（背景を純白255、文字を純黒0へマッピング）
+          // オートレベル正規化：どんな背景色でも「純白背景(255) ＋ 純黒文字(0)」へ変換
           const effectiveBg = shouldInvert ? (255 - borderLum) : borderLum;
-          const effectiveDark = shouldInvert ? (255 - p95) : p5;
-          const blackPoint = Math.min(effectiveDark + 18, effectiveBg - 30);
+          const effectiveDark = shouldInvert ? (255 - pHigh) : pLow;
+          const blackPoint = Math.min(effectiveDark + 16, effectiveBg - 28);
           const whitePoint = Math.max(effectiveBg - 12, blackPoint + 20);
           const range = Math.max(1, whitePoint - blackPoint);
 
           for (let i = 0, p = 0; i < data.length; i += 4, p++) {
-            let lum = shouldInvert ? (255 - lumArray[p]) : lumArray[p];
+            const lum = shouldInvert ? (255 - lumArray[p]) : lumArray[p];
             let norm = ((lum - blackPoint) / range) * 255;
-            norm = norm < 0 ? 0 : (norm > 255 ? 255 : norm);
+            if (norm < 0) norm = 0;
+            else if (norm > 255) norm = 255;
 
             data[i] = norm;
             data[i + 1] = norm;
@@ -118,7 +756,7 @@
           workCtx.putImageData(imageData, 0, 0);
         }
 
-        // Tesseractの認識精度を高めるため、周囲に純白の余白（クワイエットゾーン 32px）を付与
+        // Tesseractの輪郭検出精度を高めるため、周囲に純白の余白（クワイエットゾーン 32px）を付与
         const pad = 32;
         const procCanvas = document.createElement('canvas');
         procCanvas.width = scaledW + pad * 2;
@@ -131,20 +769,491 @@
         const procDataUrl = procCanvas.toDataURL('image/png');
         return { rawDataUrl, procDataUrl, procCanvas, modeLabel };
       }
-<!-- ... existing code ... -->
-        state.worker = worker;
-        state.workerLang = lang;
+
+      // ==========================================
+      // テキスト整形ロジック
+      // ==========================================
+      function cleanRecognizedText(rawText) {
+        let text = (rawText || '').replace(/\r\n?/g, '\n');
+
+        // 行頭・行末の空白をトリムし空行を除外
+        const lines = text
+          .split('\n')
+          .map(line => line.trim())
+          .filter(line => line.length > 0);
+
+        text = state.joinLines ? lines.join(' ') : lines.join('\n');
+
+        // 日本語文字（漢字・ひらがな・カタカナ・全角記号）間の不要な半角スペースを削除
+        if (state.removeJpSpaces) {
+          const jp = '[\\u3000-\\u303F\\u3040-\\u309F\\u30A0-\\u30FF\\u4E00-\\u9FFF\\uFF01-\\uFF60\\uFFE0-\\uFFE6]';
+          const reJpJp = new RegExp(`(${jp})[ \\t]+(?=${jp})`, 'g');
+          text = text.replace(reJpJp, '$1');
+          // 連続スペースを1つに圧縮
+          text = text.replace(/[ \t]{2,}/g, ' ');
+        }
+
+        return text.trim();
+      }
+
+      // ==========================================
+      // Tesseract.js ワーカー管理＆OCR実行
+      // ==========================================
+      async function getOrCreateWorker(lang) {
+        if (state.worker && state.workerLang === lang) {
+          return state.worker;
+        }
+
+        if (state.worker) {
+          try {
+            await state.worker.terminate();
+          } catch (e) { /* ignore */ }
+          state.worker = null;
+        }
+
+        setWorkerBadge('言語データ読込中...', 'bg-amber-400 animate-pulse');
+        els.firstLoadNote.classList.remove('hidden');
+        els.progressLabel.textContent = 'OCRエンジンを初期化しています...';
+        els.progressBar.style.width = '10%';
+
+        const worker = await Tesseract.createWorker(lang, 1, {
+          logger: (m) => {
+            if (!m || !m.status) return;
+            const pct = Math.round((m.progress || 0) * 100);
+            if (m.status === 'loading tesseract core' || m.status === 'loading language traineddata') {
+              els.progressLabel.textContent = `辞書データを読み込み中... (${pct}%)`;
+              els.progressBar.style.width = `${Math.max(10, Math.min(70, pct))}%`;
+            } else if (m.status === 'recognizing text') {
+              els.progressLabel.textContent = `文字を認識中... (${pct}%)`;
+              els.progressBar.style.width = `${Math.max(15, pct)}%`;
+            }
+          }
+        });
+
         // 単一テキストブロック（PSM 6）＆スペース保持を設定してタイトル認識精度を向上
         await worker.setParameters({
           tessedit_pageseg_mode: '6',
           preserve_interword_spaces: '1'
         });
+
+        state.worker = worker;
+        state.workerLang = lang;
         els.firstLoadNote.classList.add('hidden');
         setWorkerBadge('OCR準備完了', 'bg-emerald-400');
         return worker;
       }
-<!-- ... existing code ... -->
+
+      function loadImageFromFile(file) {
+        return new Promise((resolve, reject) => {
+          const url = URL.createObjectURL(file);
+          const img = new Image();
+          img.onload = () => {
+            URL.revokeObjectURL(url);
+            resolve(img);
+          };
+          img.onerror = () => {
+            URL.revokeObjectURL(url);
+            reject(new Error('画像の読み込みに失敗しました'));
+          };
+          img.src = url;
+        });
+      }
+
+      async function runOcrOnImage(img, fileLabel = '') {
+        state.currentImage = img;
+
+        // 全体プレビュー更新
+        els.fullPreviewImg.src = img.src;
+        els.fullPreviewImg.classList.remove('hidden');
+        els.guideMock.classList.add('hidden');
+        els.rerunBtn.disabled = false;
+
+        // 切り抜き＆前処理
+        const { rawDataUrl, procDataUrl, procCanvas, modeLabel } = prepareCropCanvas(img);
+        state.lastRawDataUrl = rawDataUrl;
+        state.lastProcDataUrl = procDataUrl;
+        refreshCroppedPreview(modeLabel);
+
+        // OCR実行
+        const worker = await getOrCreateWorker(state.lang);
+        setWorkerBadge('認識中...', 'bg-rose-400 animate-pulse');
+        els.progressLabel.textContent = fileLabel ? `認識中: ${fileLabel}` : '文字を認識しています...';
+        els.progressBar.style.width = '20%';
+
+        const { data } = await worker.recognize(procCanvas);
+        const cleaned = cleanRecognizedText(data.text);
+
+        els.resultText.value = cleaned;
+        updateCharCount();
+        setWorkerBadge('OCR準備完了', 'bg-emerald-400');
+
+        if (cleaned) {
+          addHistoryItem(cleaned, rawDataUrl);
+          if (state.autoCopy) {
+            const copied = await copyToClipboard(cleaned);
+            if (copied) {
+              flashCopyStatus('✓ 自動コピーしました');
+            }
+          }
+        } else {
+          showToast('文字を検出できませんでした。取得領域や前処理設定を調整してみてください。', 'error');
+        }
+
+        return cleaned;
+      }
+
+      async function handleFiles(fileList) {
+        if (state.isBusy) {
+          showToast('現在処理中です。完了までお待ちください。', 'info');
+          return;
+        }
+
+        const files = Array.from(fileList).filter(f => f.type && f.type.startsWith('image/'));
+        if (files.length === 0) {
+          showToast('画像ファイル（PNG / JPG / WebP など）を選択してください。', 'error');
+          return;
+        }
+
+        state.isBusy = true;
+        els.progressOverlay.classList.remove('hidden');
+        els.progressBar.style.width = '5%';
+
+        try {
+          const results = [];
+          for (let i = 0; i < files.length; i++) {
+            const file = files[i];
+            const label = files.length > 1 ? `(${i + 1}/${files.length}) ${file.name}` : file.name;
+            const img = await loadImageFromFile(file);
+            // DataURL化してimg.srcを保持（再認識・全体プレビュー用）
+            const dataUrl = await fileToDataUrl(file);
+            img.src = dataUrl;
+            const text = await runOcrOnImage(img, label);
+            if (text) results.push(text);
+          }
+
+          if (files.length > 1 && results.length > 0) {
+            const combined = results.join('\n');
+            els.resultText.value = combined;
+            updateCharCount();
+            if (state.autoCopy) {
+              const copied = await copyToClipboard(combined);
+              if (copied) {
+                flashCopyStatus(`✓ ${results.length}件まとめてコピーしました`);
+              }
+            }
+            showToast(`${results.length}枚のスクリーンショットからタイトルを抽出しました`, 'success');
+          } else if (results.length === 1) {
+            showToast(state.autoCopy ? 'タイトルを抽出してコピーしました！' : 'タイトルを抽出しました！', 'success');
+          }
+        } catch (err) {
+          console.error(err);
+          setWorkerBadge('エラー発生', 'bg-rose-500');
+          showToast(`認識エラー: ${err.message || '処理に失敗しました'}`, 'error');
+        } finally {
+          state.isBusy = false;
+          els.progressOverlay.classList.add('hidden');
+          els.fileInput.value = '';
+        }
+      }
+
+      function fileToDataUrl(file) {
+        return new Promise((resolve, reject) => {
+          const reader = new FileReader();
+          reader.onload = () => resolve(reader.result);
+          reader.onerror = () => reject(new Error('ファイル読み込みエラー'));
+          reader.readAsDataURL(file);
+        });
+      }
+
+      // ==========================================
+      // 履歴管理
+      // ==========================================
+      function addHistoryItem(text, thumbUrl) {
+        const now = new Date();
+        const timeStr = `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}:${String(now.getSeconds()).padStart(2, '0')}`;
+        state.history.unshift({
+          id: Date.now() + Math.random(),
+          text,
+          thumbUrl,
+          time: timeStr
+        });
+        if (state.history.length > 30) {
+          state.history.pop();
+        }
+        renderHistory();
+      }
+
+      function renderHistory() {
+        const count = state.history.length;
+        els.historyCountBadge.textContent = String(count);
+        els.copyAllHistoryBtn.disabled = count === 0;
+        els.clearHistoryBtn.disabled = count === 0;
+
+        if (count === 0) {
+          els.historyList.innerHTML = '<p class="text-xs text-slate-500 text-center py-4">まだ履歴はありません</p>';
+          return;
+        }
+
+        els.historyList.innerHTML = '';
+        state.history.forEach((item) => {
+          const row = document.createElement('div');
+          row.className = 'flex items-center gap-3 p-2.5 rounded-xl bg-slate-950/80 border border-slate-800/80 hover:border-slate-700 transition';
+
+          const thumb = document.createElement('img');
+          thumb.src = item.thumbUrl;
+          thumb.alt = 'サムネイル';
+          thumb.className = 'w-14 h-9 object-contain rounded bg-slate-900 border border-slate-800 shrink-0';
+
+          const info = document.createElement('div');
+          info.className = 'min-w-0 flex-1';
+
+          const titleP = document.createElement('p');
+          titleP.className = 'text-xs sm:text-sm text-slate-200 font-medium truncate';
+          titleP.textContent = item.text;
+          titleP.title = item.text;
+
+          const timeSpan = document.createElement('span');
+          timeSpan.className = 'text-[10px] text-slate-500';
+          timeSpan.textContent = item.time;
+
+          info.appendChild(titleP);
+          info.appendChild(timeSpan);
+
+          const copyItemBtn = document.createElement('button');
+          copyItemBtn.type = 'button';
+          copyItemBtn.className = 'px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-rose-600 text-slate-300 hover:text-white text-xs font-medium transition shrink-0 cursor-pointer';
+          copyItemBtn.textContent = 'コピー';
+          copyItemBtn.addEventListener('click', async () => {
+            const ok = await copyToClipboard(item.text);
+            if (ok) {
+              els.resultText.value = item.text;
+              updateCharCount();
+              showToast('履歴からコピーしました', 'success');
+            }
+          });
+
+          const delBtn = document.createElement('button');
+          delBtn.type = 'button';
+          delBtn.className = 'p-1.5 rounded-lg text-slate-500 hover:text-rose-400 hover:bg-slate-800/80 transition shrink-0 cursor-pointer';
+          delBtn.title = '削除';
+          delBtn.innerHTML = '<svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12"/></svg>';
+          delBtn.addEventListener('click', () => {
+            state.history = state.history.filter(h => h.id !== item.id);
+            renderHistory();
+          });
+
+          row.appendChild(thumb);
+          row.appendChild(info);
+          row.appendChild(copyItemBtn);
+          row.appendChild(delBtn);
+          els.historyList.appendChild(row);
+        });
+      }
+
+      // ==========================================
+      // イベントリスナー登録
+      // ==========================================
+      // ドロップゾーン：クリック＆ドラッグ＆ドロップ
+      els.dropZone.addEventListener('click', () => {
+        if (!state.isBusy) els.fileInput.click();
+      });
+
+      els.dropZone.addEventListener('keydown', (e) => {
+        if ((e.key === 'Enter' || e.key === ' ') && !state.isBusy) {
+          e.preventDefault();
+          els.fileInput.click();
+        }
+      });
+
+      els.fileInput.addEventListener('change', (e) => {
+        if (e.target.files && e.target.files.length > 0) {
+          handleFiles(e.target.files);
+        }
+      });
+
+      ['dragenter', 'dragover'].forEach((evt) => {
+        els.dropZone.addEventListener(evt, (e) => {
+          e.preventDefault();
+          e.stopPropagation();
+          els.dropZone.classList.add('border-rose-500', 'bg-rose-500/10');
+        });
+      });
+
+      ['dragleave', 'drop'].forEach((evt) => {
+        els.dropZone.addEventListener(evt, (e) => {
+          e.preventDefault();
+          e.stopPropagation();
+          els.dropZone.classList.remove('border-rose-500', 'bg-rose-500/10');
+        });
+      });
+
+      els.dropZone.addEventListener('drop', (e) => {
+        if (e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files.length > 0) {
+          handleFiles(e.dataTransfer.files);
+        }
+      });
+
+      // ページ全体への Ctrl+V / ⌘V 画像貼り付け対応
+      window.addEventListener('paste', (e) => {
+        if (!e.clipboardData || !e.clipboardData.items) return;
+        const imageFiles = [];
+        for (const item of e.clipboardData.items) {
+          if (item.type && item.type.startsWith('image/')) {
+            const file = item.getAsFile();
+            if (file) imageFiles.push(file);
+          }
+        }
+        if (imageFiles.length > 0) {
+          e.preventDefault();
+          handleFiles(imageFiles);
+        }
+      });
+
+      // コピーボタン＆テキスト編集
+      els.copyBtn.addEventListener('click', async () => {
+        const text = els.resultText.value;
+        if (!text.trim()) {
+          showToast('コピーするテキストがありません', 'info');
+          return;
+        }
+        const ok = await copyToClipboard(text);
+        if (ok) {
+          flashCopyStatus('✓ クリップボードにコピーしました');
+          showToast('コピーしました！', 'success');
+        } else {
+          showToast('コピーに失敗しました。テキストを手動選択してください。', 'error');
+        }
+      });
+
+      els.resultText.addEventListener('input', updateCharCount);
+
+      // 再認識ボタン
+      els.rerunBtn.addEventListener('click', async () => {
+        if (!state.currentImage || state.isBusy) return;
+        state.isBusy = true;
+        els.progressOverlay.classList.remove('hidden');
+        try {
+          const text = await runOcrOnImage(state.currentImage, '再認識中');
+          if (text) {
+            showToast(state.autoCopy ? '再認識してコピーしました！' : '再認識が完了しました！', 'success');
+          }
+        } catch (err) {
+          console.error(err);
+          showToast('再認識中にエラーが発生しました', 'error');
+        } finally {
+          state.isBusy = false;
+          els.progressOverlay.classList.add('hidden');
+        }
+      });
+
+      // 履歴一括コピー＆クリア
+      els.copyAllHistoryBtn.addEventListener('click', async () => {
+        if (state.history.length === 0) return;
+        const allText = state.history.map(h => h.text).join('\n');
+        const ok = await copyToClipboard(allText);
+        if (ok) {
+          showToast(`${state.history.length}件の履歴をまとめてコピーしました`, 'success');
+        }
+      });
+
+      els.clearHistoryBtn.addEventListener('click', () => {
+        state.history = [];
+        renderHistory();
+        showToast('履歴をクリアしました', 'info');
+      });
+
+      // 領域スライダー
+      els.cropTopRange.addEventListener('input', () => {
+        let val = parseFloat(els.cropTopRange.value);
+        if (val >= state.crop.bottom - 2) {
+          val = Math.max(0, state.crop.bottom - 2);
+          els.cropTopRange.value = val;
+        }
+        state.crop.top = val;
+        updateCropOverlayUI();
+        saveSettings();
+      });
+
+      els.cropBottomRange.addEventListener('input', () => {
+        let val = parseFloat(els.cropBottomRange.value);
+        if (val <= state.crop.top + 2) {
+          val = Math.min(100, state.crop.top + 2);
+          els.cropBottomRange.value = val;
+        }
+        state.crop.bottom = val;
+        updateCropOverlayUI();
+        saveSettings();
+      });
+
+      els.cropLeftRange.addEventListener('input', () => {
+        let val = parseFloat(els.cropLeftRange.value);
+        if (val >= state.crop.right - 5) {
+          val = Math.max(0, state.crop.right - 5);
+          els.cropLeftRange.value = val;
+        }
+        state.crop.left = val;
+        updateCropOverlayUI();
+        saveSettings();
+      });
+
+      els.cropRightRange.addEventListener('input', () => {
+        let val = parseFloat(els.cropRightRange.value);
+        if (val <= state.crop.left + 5) {
+          val = Math.min(100, state.crop.left + 5);
+          els.cropRightRange.value = val;
+        }
+        state.crop.right = val;
+        updateCropOverlayUI();
+        saveSettings();
+      });
+
+      // 初期値リセット
+      els.resetCropBtn.addEventListener('click', () => {
+        state.crop = { ...DEFAULT_CROP };
+        els.cropTopRange.value = state.crop.top;
+        els.cropBottomRange.value = state.crop.bottom;
+        els.cropLeftRange.value = state.crop.left;
+        els.cropRightRange.value = state.crop.right;
+        updateCropOverlayUI();
+        saveSettings();
+        showToast('iPhone 17e の初期領域に戻しました', 'info');
+      });
+
+      // オプション変更
+      els.showProcessedToggle.addEventListener('change', () => {
+        state.showProcessed = els.showProcessedToggle.checked;
+        refreshCroppedPreview();
+      });
+
+      els.autoCopyToggle.addEventListener('change', () => {
+        state.autoCopy = els.autoCopyToggle.checked;
+        saveSettings();
+      });
+
+      els.langSelect.addEventListener('change', () => {
+        state.lang = els.langSelect.value;
+        saveSettings();
+      });
+
+      els.preprocessSelect.addEventListener('change', () => {
+        state.preprocess = els.preprocessSelect.value;
+        updateCropOverlayUI();
+        saveSettings();
+      });
+
+      els.removeJpSpacesToggle.addEventListener('change', () => {
+        state.removeJpSpaces = els.removeJpSpacesToggle.checked;
+        saveSettings();
+      });
+
+      els.joinLinesToggle.addEventListener('change', () => {
+        state.joinLines = els.joinLinesToggle.checked;
+        saveSettings();
+      });
+
+      // ==========================================
       // PWA・ファビコン用のアプリアイコンをCanvasから動的生成
+      // ==========================================
       function generateAppIcons() {
         try {
           const c = document.createElement('canvas');
