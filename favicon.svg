@@ -1,0 +1,44 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
+  <defs>
+    <!-- 背景グラデーション -->
+    <linearGradient id="bgGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#f43f5e" />
+      <stop offset="55%" stop-color="#ec4899" />
+      <stop offset="100%" stop-color="#f59e0b" />
+    </linearGradient>
+    <!-- スキャン領域のハイライト -->
+    <linearGradient id="bandGrad" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#ffffff" stop-opacity="0.28" />
+      <stop offset="100%" stop-color="#ffffff" stop-opacity="0.14" />
+    </linearGradient>
+  </defs>
+
+  <!-- 角丸ベース（iOSホーム画面でも綺麗に収まる全面塗り） -->
+  <rect x="0" y="0" width="512" height="512" rx="112" fill="url(#bgGrad)" />
+
+  <!-- 内側のダークカード -->
+  <rect x="44" y="44" width="424" height="424" rx="84" fill="#0f172a" fill-opacity="0.88" />
+
+  <!-- 抽出領域（赤いハイライト帯） -->
+  <rect x="76" y="176" width="360" height="160" rx="28" fill="#f43f5e" fill-opacity="0.24" stroke="#fb7185" stroke-width="10" />
+  <rect x="82" y="182" width="348" height="148" rx="22" fill="url(#bandGrad)" />
+
+  <!-- 四隅のスキャンフレーム（L字コーナー） -->
+  <g fill="none" stroke="#ffffff" stroke-width="22" stroke-linecap="round" stroke-linejoin="round">
+    <!-- 左上 -->
+    <path d="M 100 156 L 100 112 Q 100 100 112 100 L 156 100" />
+    <!-- 右上 -->
+    <path d="M 356 100 L 400 100 Q 412 100 412 112 L 412 156" />
+    <!-- 左下 -->
+    <path d="M 100 356 L 100 400 Q 100 412 112 412 L 156 412" />
+    <!-- 右下 -->
+    <path d="M 356 412 L 400 412 Q 412 412 412 400 L 412 356" />
+  </g>
+
+  <!-- 認識される動画タイトルのテキストバー -->
+  <rect x="120" y="218" width="272" height="28" rx="14" fill="#ffffff" />
+  <rect x="120" y="268" width="188" height="28" rx="14" fill="#fde68a" />
+
+  <!-- 右下のアクセントドット -->
+  <circle cx="364" cy="282" r="16" fill="#34d399" />
+</svg>
