@@ -1,0 +1,192 @@
+<!-- ... existing code ... -->
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="タイトル抽出">
+  <meta name="theme-color" content="#0f172a">
+  <title>スクショ タイトル抽出ツール (Screenshot Title OCR)</title>
+  <!-- Tailwind CSS (CDN) -->
+<!-- ... existing code ... -->
+      // ==========================================
+      // Canvasによる切り抜き＆前処理パイプライン
+      // ==========================================
+      function prepareCropCanvas(img) {
+        const natW = img.naturalWidth;
+        const natH = img.naturalHeight;
+
+        const sx = Math.round((state.crop.left / 100) * natW);
+        const sy = Math.round((state.crop.top / 100) * natH);
+        const sw = Math.max(1, Math.round(((state.crop.right - state.crop.left) / 100) * natW));
+        const sh = Math.max(1, Math.round(((state.crop.bottom - state.crop.top) / 100) * natH));
+
+        // 切り抜き元画像（プレビュー・履歴サムネイル用）
+        const rawCanvas = document.createElement('canvas');
+        rawCanvas.width = sw;
+        rawCanvas.height = sh;
+        const rawCtx = rawCanvas.getContext('2d');
+        rawCtx.drawImage(img, sx, sy, sw, sh, 0, 0, sw, sh);
+        const rawDataUrl = rawCanvas.toDataURL('image/png');
+
+        // OCRに最適な文字サイズへスケーリング（極端に小さい場合は拡大、巨大すぎる場合は適正化）
+        let scale = 1;
+        if (sh < 140) {
+          scale = Math.min(3, Math.ceil(220 / sh));
+        } else if (sh > 420) {
+          scale = 340 / sh;
+        }
+        const scaledW = Math.max(1, Math.round(sw * scale));
+        const scaledH = Math.max(1, Math.round(sh * scale));
+
+        // 作業用キャンバスへ描画
+        const workCanvas = document.createElement('canvas');
+        workCanvas.width = scaledW;
+        workCanvas.height = scaledH;
+        const workCtx = workCanvas.getContext('2d', { willReadFrequently: true });
+        workCtx.imageSmoothingEnabled = true;
+        workCtx.imageSmoothingQuality = 'high';
+        workCtx.drawImage(rawCanvas, 0, 0, scaledW, scaledH);
+
+        let modeLabel = '前処理なし';
+
+        if (state.preprocess !== 'none') {
+          const imageData = workCtx.getImageData(0, 0, scaledW, scaledH);
+          const data = imageData.data;
+          const pixelCount = data.length / 4;
+          const lumArray = new Float32Array(pixelCount);
+          const hist = new Uint32Array(256);
+
+          // 全ピクセルの輝度とヒストグラムを計算
+          for (let i = 0, p = 0; i < data.length; i += 4, p++) {
+            const lum = 0.299 * data[i] + 0.587 * data[i + 1] + 0.114 * data[i + 2];
+            lumArray[p] = lum;
+            hist[Math.min(255, Math.max(0, Math.round(lum)))]++;
+          }
+
+          // 外周4pxの輝度から「背景色」を推定（大きな文字面積に引っ張られないようにする）
+          let borderSum = 0;
+          let borderCount = 0;
+          const borderThickness = Math.max(1, Math.min(4, Math.floor(Math.min(scaledW, scaledH) * 0.08)));
+          for (let y = 0; y < scaledH; y++) {
+            for (let x = 0; x < scaledW; x++) {
+              if (y < borderThickness || y >= scaledH - borderThickness || x < borderThickness || x >= scaledW - borderThickness) {
+                borderSum += lumArray[y * scaledW + x];
+                borderCount++;
+              }
+            }
+          }
+          const borderLum = borderCount > 0 ? borderSum / borderCount : 128;
+
+          // 5%点（最も暗い文字/影）と95%点（最も明るいハイライト/白文字）を取得
+          let cum = 0;
+          let p5 = 0;
+          let p95 = 255;
+          const target5 = pixelCount * 0.05;
+          const target95 = pixelCount * 0.95;
+          for (let v = 0; v < 256; v++) {
+            cum += hist[v];
+            if (cum <= target5) p5 = v;
+            if (cum <= target95) p95 = v;
+          }
+
+          // ダークモード判定：外周が暗く(95未満)、かつ内部に明るい文字(外周+45以上)が存在する場合のみ反転
+          const shouldInvert =
+            state.preprocess === 'dark' ||
+            (state.preprocess === 'auto' && borderLum < 95 && (p95 - borderLum) > 45);
+
+          modeLabel = shouldInvert
+            ? (state.preprocess === 'auto' ? '自動: ダーク反転正規化' : 'ダーク反転正規化')
+            : (state.preprocess === 'auto' ? '自動: ライト正規化' : 'ライト正規化');
+
+          // オートレベル正規化（背景を純白255、文字を純黒0へマッピング）
+          const effectiveBg = shouldInvert ? (255 - borderLum) : borderLum;
+          const effectiveDark = shouldInvert ? (255 - p95) : p5;
+          const blackPoint = Math.min(effectiveDark + 18, effectiveBg - 30);
+          const whitePoint = Math.max(effectiveBg - 12, blackPoint + 20);
+          const range = Math.max(1, whitePoint - blackPoint);
+
+          for (let i = 0, p = 0; i < data.length; i += 4, p++) {
+            let lum = shouldInvert ? (255 - lumArray[p]) : lumArray[p];
+            let norm = ((lum - blackPoint) / range) * 255;
+            norm = norm < 0 ? 0 : (norm > 255 ? 255 : norm);
+
+            data[i] = norm;
+            data[i + 1] = norm;
+            data[i + 2] = norm;
+            data[i + 3] = 255;
+          }
+          workCtx.putImageData(imageData, 0, 0);
+        }
+
+        // Tesseractの認識精度を高めるため、周囲に純白の余白（クワイエットゾーン 32px）を付与
+        const pad = 32;
+        const procCanvas = document.createElement('canvas');
+        procCanvas.width = scaledW + pad * 2;
+        procCanvas.height = scaledH + pad * 2;
+        const procCtx = procCanvas.getContext('2d');
+        procCtx.fillStyle = '#ffffff';
+        procCtx.fillRect(0, 0, procCanvas.width, procCanvas.height);
+        procCtx.drawImage(workCanvas, pad, pad);
+
+        const procDataUrl = procCanvas.toDataURL('image/png');
+        return { rawDataUrl, procDataUrl, procCanvas, modeLabel };
+      }
+<!-- ... existing code ... -->
+        state.worker = worker;
+        state.workerLang = lang;
+        // 単一テキストブロック（PSM 6）＆スペース保持を設定してタイトル認識精度を向上
+        await worker.setParameters({
+          tessedit_pageseg_mode: '6',
+          preserve_interword_spaces: '1'
+        });
+        els.firstLoadNote.classList.add('hidden');
+        setWorkerBadge('OCR準備完了', 'bg-emerald-400');
+        return worker;
+      }
+<!-- ... existing code ... -->
+      // PWA・ファビコン用のアプリアイコンをCanvasから動的生成
+      function generateAppIcons() {
+        try {
+          const c = document.createElement('canvas');
+          c.width = 180;
+          c.height = 180;
+          const ctx = c.getContext('2d');
+          const grad = ctx.createLinearGradient(0, 0, 180, 180);
+          grad.addColorStop(0, '#f43f5e');
+          grad.addColorStop(1, '#f59e0b');
+          ctx.fillStyle = grad;
+          ctx.fillRect(0, 0, 180, 180);
+
+          ctx.strokeStyle = '#ffffff';
+          ctx.lineWidth = 10;
+          ctx.strokeRect(32, 54, 116, 72);
+
+          ctx.fillStyle = '#ffffff';
+          ctx.font = 'bold 34px sans-serif';
+          ctx.textAlign = 'center';
+          ctx.textBaseline = 'middle';
+          ctx.fillText('OCR', 90, 92);
+
+          const iconUrl = c.toDataURL('image/png');
+          const appleIcon = document.createElement('link');
+          appleIcon.rel = 'apple-touch-icon';
+          appleIcon.href = iconUrl;
+          document.head.appendChild(appleIcon);
+
+          const favIcon = document.createElement('link');
+          favIcon.rel = 'icon';
+          favIcon.type = 'image/png';
+          favIcon.href = iconUrl;
+          document.head.appendChild(favIcon);
+        } catch (e) { /* ignore */ }
+      }
+
+      // 初期化
+      generateAppIcons();
+      loadSettings();
+      renderHistory();
+      updateCharCount();
+    })();
+  </script>
+</body>
+</html>
