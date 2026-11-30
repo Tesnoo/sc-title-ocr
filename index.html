@@ -9,6 +9,10 @@
   <meta name="theme-color" content="#0f172a">
   <title>スクショ タイトル抽出ツール (Screenshot Title OCR)</title>
 
+  <!-- サイトアイコン（GitHubの同階層に favicon.svg / favicon.png を置くと優先反映） -->
+  <link rel="icon" type="image/svg+xml" href="./favicon.svg">
+  <link rel="apple-touch-icon" href="./favicon.png">
+
   <!-- Google Fonts: Inter & Noto Sans JP -->
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -34,6 +38,19 @@
 </head>
 <body class="bg-slate-950 text-slate-100 font-sans antialiased min-h-screen selection:bg-rose-500/30 selection:text-rose-200">
 
+  <!-- 全画面ドラッグ＆ドロップオーバーレイ -->
+  <div id="globalDropOverlay" class="hidden fixed inset-0 z-50 bg-slate-950/85 backdrop-blur-sm flex items-center justify-center p-6 pointer-events-none">
+    <div class="w-full max-w-md rounded-3xl border-2 border-dashed border-rose-500 bg-rose-500/10 p-10 text-center space-y-3 shadow-2xl">
+      <div class="w-16 h-16 mx-auto rounded-2xl bg-rose-500/20 text-rose-400 flex items-center justify-center">
+        <svg class="w-8 h-8" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+          <path stroke-linecap="round" stroke-linejoin="round" d="M3 16.5v2.25A2.25 2.25 0 005.25 21h13.5A2.25 2.25 0 0021 18.75V16.5m-13.5-9L12 3m0 0l4.5 4.5M12 3v13.5" />
+        </svg>
+      </div>
+      <p class="text-lg font-bold text-white">ここにドロップして一括読み込み</p>
+      <p class="text-xs text-rose-200/80">複数枚のスクリーンショットを同時に処理できます</p>
+    </div>
+  </div>
+
   <!-- トースト通知コンテナ -->
   <div id="toastContainer" class="fixed bottom-4 right-4 z-50 flex flex-col gap-2 pointer-events-none max-w-[90vw]"></div>
 
@@ -57,6 +74,17 @@
 
       <!-- OCRエンジン状態バッジ -->
       <div class="flex items-center gap-2 self-start sm:self-auto">
+        <button
+          id="downloadIconBtn"
+          type="button"
+          title="タブ・ホーム画面用のアイコン画像(PNG)をダウンロード"
+          class="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-full bg-slate-900 hover:bg-slate-800 border border-slate-800 text-xs font-medium text-slate-300 transition cursor-pointer"
+        >
+          <svg class="w-3.5 h-3.5 text-rose-400" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4" />
+          </svg>
+          <span>アイコン保存</span>
+        </button>
         <div class="inline-flex items-center gap-2 px-3 py-1.5 rounded-full bg-slate-900 border border-slate-800 text-xs font-medium text-slate-300">
           <span id="workerDot" class="w-2 h-2 rounded-full bg-slate-500"></span>
           <span id="workerStatusText">OCR待機中</span>
@@ -88,10 +116,10 @@
             </div>
             <div class="space-y-1">
               <p class="text-sm sm:text-base font-semibold text-slate-200">
-                スクショをドラッグ＆ドロップ
+                スクショをドラッグ＆ドロップ（複数枚OK）
               </p>
               <p class="text-xs text-slate-400">
-                クリックして選択 / 複数枚一括対応 / <kbd class="px-1.5 py-0.5 rounded bg-slate-800 border border-slate-700 text-slate-300 font-mono text-[11px]">Ctrl+V</kbd> で貼り付け可能
+                クリックで複数選択 / 処理中でも追加ドロップ可能 / <kbd class="px-1.5 py-0.5 rounded bg-slate-800 border border-slate-700 text-slate-300 font-mono text-[11px]">Ctrl+V</kbd> 貼り付け対応
               </p>
             </div>
           </div>
@@ -191,6 +219,53 @@
               <span>この範囲で再認識</span>
             </button>
           </div>
+        </div>
+
+        <!-- 複数枚の一括アップロード結果カード -->
+        <div id="batchCard" class="hidden rounded-2xl bg-slate-900/80 border border-slate-800 p-5 space-y-3.5 shadow-xl shadow-black/20">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <div class="flex items-center gap-2">
+              <svg class="w-4 h-4 text-rose-400" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M19 11H5m14 0a2 2 0 012 2v6a2 2 0 01-2 2H5a2 2 0 01-2-2v-6a2 2 0 012-2m14 0V9a2 2 0 00-2-2M5 11V9a2 2 0 012-2m0 0V5a2 2 0 012-2h6a2 2 0 012 2v2M7 7h10" />
+              </svg>
+              <h2 class="text-sm font-bold text-white">一括読み込みリスト</h2>
+              <span id="batchProgressBadge" class="px-2 py-0.5 rounded-full bg-rose-500/20 text-rose-300 text-[11px] font-semibold">0 / 0</span>
+            </div>
+
+            <div class="flex flex-wrap items-center gap-1.5">
+              <button
+                id="copyBatchAllBtn"
+                type="button"
+                disabled
+                class="px-2.5 py-1.5 rounded-lg bg-rose-600 hover:bg-rose-500 disabled:opacity-40 text-xs text-white font-medium transition cursor-pointer"
+              >
+                すべてコピー
+              </button>
+              <button
+                id="rerunBatchAllBtn"
+                type="button"
+                disabled
+                class="px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 disabled:opacity-40 text-xs text-slate-200 font-medium transition cursor-pointer"
+              >
+                全件再認識
+              </button>
+              <button
+                id="clearBatchBtn"
+                type="button"
+                class="px-2.5 py-1.5 rounded-lg bg-slate-800/70 hover:bg-rose-950/60 hover:text-rose-300 text-xs text-slate-400 font-medium transition cursor-pointer"
+              >
+                クリア
+              </button>
+            </div>
+          </div>
+
+          <!-- 全体進捗バー -->
+          <div class="w-full h-1.5 bg-slate-800 rounded-full overflow-hidden">
+            <div id="batchOverallBar" class="h-full bg-gradient-to-r from-rose-500 to-emerald-400 rounded-full transition-all duration-200" style="width: 0%"></div>
+          </div>
+
+          <!-- 個別画像カード一覧 -->
+          <div id="batchList" class="space-y-2.5 max-h-[420px] overflow-y-auto pr-1"></div>
         </div>
 
         <!-- 抽出履歴カード -->
@@ -371,6 +446,7 @@
       // 定数・デフォルト設定（iPhone 17e ガイド比率）
       // ==========================================
       const STORAGE_KEY = 'sc_title_ocr_settings_v2';
+      const MAX_PARALLEL_WORKERS = 2; // 複数枚アップロード時の同時並列OCR数
       const DEFAULT_CROP = {
         top: 37.2,
         bottom: 50.1,
@@ -388,17 +464,26 @@
         joinLines: true,
         showProcessed: false,
         currentImage: null,
+        activeBatchId: null,
         lastRawDataUrl: '',
         lastProcDataUrl: '',
-        worker: null,
-        workerLang: null,
-        isBusy: false,
-        history: []
+        scheduler: null,
+        schedulerLang: null,
+        workerCount: 0,
+        workerInitPromise: null,
+        batchItems: [],
+        pendingQueue: [],
+        activeJobs: 0,
+        isBatchRunning: false,
+        history: [],
+        appIconDataUrl: ''
       };
 
       // DOM要素参照
       const els = {
+        globalDropOverlay: document.getElementById('globalDropOverlay'),
         toastContainer: document.getElementById('toastContainer'),
+        downloadIconBtn: document.getElementById('downloadIconBtn'),
         workerDot: document.getElementById('workerDot'),
         workerStatusText: document.getElementById('workerStatusText'),
         dropZone: document.getElementById('dropZone'),
@@ -417,6 +502,13 @@
         copyStatus: document.getElementById('copyStatus'),
         copyBtn: document.getElementById('copyBtn'),
         rerunBtn: document.getElementById('rerunBtn'),
+        batchCard: document.getElementById('batchCard'),
+        batchProgressBadge: document.getElementById('batchProgressBadge'),
+        batchOverallBar: document.getElementById('batchOverallBar'),
+        batchList: document.getElementById('batchList'),
+        copyBatchAllBtn: document.getElementById('copyBatchAllBtn'),
+        rerunBatchAllBtn: document.getElementById('rerunBatchAllBtn'),
+        clearBatchBtn: document.getElementById('clearBatchBtn'),
         historyCountBadge: document.getElementById('historyCountBadge'),
         copyAllHistoryBtn: document.getElementById('copyAllHistoryBtn'),
         clearHistoryBtn: document.getElementById('clearHistoryBtn'),
@@ -445,380 +537,12 @@
       };
 
       // ==========================================
-      // ユーティリティ（トースト・クリップボード・設定保存）
+      // Tesseract.js 並列スケジューラ管理＆OCR実行
       // ==========================================
-      function showToast(message, type = 'info') {
-        const toast = document.createElement('div');
-        const colors = {
-          success: 'bg-emerald-950/95 border-emerald-700/80 text-emerald-200',
-          error: 'bg-rose-950/95 border-rose-700/80 text-rose-200',
-          info: 'bg-slate-900/95 border-slate-700 text-slate-200'
-        };
-        toast.className = `pointer-events-auto px-4 py-2.5 rounded-xl border text-xs sm:text-sm font-medium shadow-xl backdrop-blur-md transition-all duration-200 translate-y-2 opacity-0 ${colors[type] || colors.info}`;
-        toast.textContent = message;
-        els.toastContainer.appendChild(toast);
-
-        requestAnimationFrame(() => {
-          toast.classList.remove('translate-y-2', 'opacity-0');
-        });
-
-        setTimeout(() => {
-          toast.classList.add('opacity-0', 'translate-y-1');
-          setTimeout(() => toast.remove(), 220);
-        }, 2800);
-      }
-
-      // iFrame環境・通常ブラウザ両対応のクリップボードコピー
-      async function copyToClipboard(text) {
-        if (!text) return false;
-        try {
-          // まずは互換性の高い execCommand 方式を試行
-          const textarea = document.createElement('textarea');
-          textarea.value = text;
-          textarea.setAttribute('readonly', '');
-          textarea.style.position = 'fixed';
-          textarea.style.top = '-9999px';
-          textarea.style.left = '-9999px';
-          document.body.appendChild(textarea);
-          textarea.select();
-          textarea.setSelectionRange(0, text.length);
-          const ok = document.execCommand('copy');
-          document.body.removeChild(textarea);
-          if (ok) return true;
-        } catch (e) {
-          // fallback below
-        }
-
-        // フォールバックとして Clipboard API を試行
-        try {
-          if (navigator.clipboard && navigator.clipboard.writeText) {
-            await navigator.clipboard.writeText(text);
-            return true;
-          }
-        } catch (e) {
-          return false;
-        }
-        return false;
-      }
-
-      let copyStatusTimer = null;
-      function flashCopyStatus(text = '✓ コピーしました') {
-        els.copyStatus.textContent = text;
-        els.copyStatus.classList.remove('opacity-0');
-        clearTimeout(copyStatusTimer);
-        copyStatusTimer = setTimeout(() => {
-          els.copyStatus.classList.add('opacity-0');
-        }, 2400);
-      }
-
-      function setWorkerBadge(text, dotColorClass) {
-        els.workerStatusText.textContent = text;
-        els.workerDot.className = `w-2 h-2 rounded-full ${dotColorClass}`;
-      }
-
-      function saveSettings() {
-        try {
-          const payload = {
-            crop: state.crop,
-            lang: state.lang,
-            preprocess: state.preprocess,
-            autoCopy: state.autoCopy,
-            removeJpSpaces: state.removeJpSpaces,
-            joinLines: state.joinLines
-          };
-          localStorage.setItem(STORAGE_KEY, JSON.stringify(payload));
-        } catch (e) {
-          // localStorage利用不可時は無視
-        }
-      }
-
-      function loadSettings() {
-        try {
-          const raw = localStorage.getItem(STORAGE_KEY);
-          if (raw) {
-            const parsed = JSON.parse(raw);
-            if (parsed.crop) {
-              state.crop = {
-                top: clamp(Number(parsed.crop.top), 0, 95),
-                bottom: clamp(Number(parsed.crop.bottom), 5, 100),
-                left: clamp(Number(parsed.crop.left), 0, 45),
-                right: clamp(Number(parsed.crop.right), 55, 100)
-              };
-            }
-            if (parsed.lang) state.lang = parsed.lang;
-            if (parsed.preprocess) state.preprocess = parsed.preprocess;
-            if (typeof parsed.autoCopy === 'boolean') state.autoCopy = parsed.autoCopy;
-            if (typeof parsed.removeJpSpaces === 'boolean') state.removeJpSpaces = parsed.removeJpSpaces;
-            if (typeof parsed.joinLines === 'boolean') state.joinLines = parsed.joinLines;
-          }
-        } catch (e) {
-          // デフォルト値のまま継続
-        }
-
-        // UIへ反映
-        els.cropTopRange.value = state.crop.top;
-        els.cropBottomRange.value = state.crop.bottom;
-        els.cropLeftRange.value = state.crop.left;
-        els.cropRightRange.value = state.crop.right;
-        els.langSelect.value = state.lang;
-        els.preprocessSelect.value = state.preprocess;
-        els.autoCopyToggle.checked = state.autoCopy;
-        els.removeJpSpacesToggle.checked = state.removeJpSpaces;
-        els.joinLinesToggle.checked = state.joinLines;
-
-        updateCropOverlayUI();
-      }
-
-      function clamp(val, min, max) {
-        if (Number.isNaN(val)) return min;
-        return Math.min(max, Math.max(min, val));
-      }
-
-      function updateCharCount() {
-        const len = els.resultText.value.length;
-        els.charCount.textContent = `${len} 文字`;
-      }
-
-      // ==========================================
-      // プレビュー領域の赤枠＆マスク描画
-      // ==========================================
-      function updateCropOverlayUI() {
-        const { top, bottom, left, right } = state.crop;
-
-        els.cropTopVal.textContent = `${top.toFixed(1)}%`;
-        els.cropBottomVal.textContent = `${bottom.toFixed(1)}%`;
-        els.cropLeftVal.textContent = `${left.toFixed(1)}%`;
-        els.cropRightVal.textContent = `${right.toFixed(1)}%`;
-
-        els.maskTop.style.height = `${top}%`;
-        els.maskBottom.style.height = `${100 - bottom}%`;
-
-        els.maskLeft.style.top = `${top}%`;
-        els.maskLeft.style.height = `${bottom - top}%`;
-        els.maskLeft.style.width = `${left}%`;
-
-        els.maskRight.style.top = `${top}%`;
-        els.maskRight.style.height = `${bottom - top}%`;
-        els.maskRight.style.width = `${100 - right}%`;
-
-        els.cropBox.style.top = `${top}%`;
-        els.cropBox.style.height = `${bottom - top}%`;
-        els.cropBox.style.left = `${left}%`;
-        els.cropBox.style.width = `${right - left}%`;
-
-        // 枠が極端に細いときはラベルを非表示
-        els.cropBoxLabel.classList.toggle('hidden', (bottom - top) < 7);
-
-        // すでに画像が読み込まれていれば切り抜きプレビューをリアルタイム更新
-        if (state.currentImage) {
-          const { rawDataUrl, procDataUrl, modeLabel } = prepareCropCanvas(state.currentImage);
-          state.lastRawDataUrl = rawDataUrl;
-          state.lastProcDataUrl = procDataUrl;
-          refreshCroppedPreview(modeLabel);
-        }
-      }
-
-      function refreshCroppedPreview(modeLabel) {
-        if (!state.lastRawDataUrl) return;
-        els.croppedPreviewImg.src = state.showProcessed ? state.lastProcDataUrl : state.lastRawDataUrl;
-        els.croppedPreviewImg.classList.remove('hidden');
-        els.croppedPlaceholder.classList.add('hidden');
-        if (modeLabel) {
-          els.preprocessBadge.textContent = modeLabel;
-          els.preprocessBadge.classList.remove('hidden');
-        }
-      }
-
-      // ==========================================
-      // Canvasによる切り抜き＆高精度前処理パイプライン
-      // ==========================================
-      function prepareCropCanvas(img) {
-        const natW = img.naturalWidth;
-        const natH = img.naturalHeight;
-
-        const sx = Math.round((state.crop.left / 100) * natW);
-        const sy = Math.round((state.crop.top / 100) * natH);
-        const sw = Math.max(1, Math.round(((state.crop.right - state.crop.left) / 100) * natW));
-        const sh = Math.max(1, Math.round(((state.crop.bottom - state.crop.top) / 100) * natH));
-
-        // 切り抜き元画像（プレビュー・履歴サムネイル用）
-        const rawCanvas = document.createElement('canvas');
-        rawCanvas.width = sw;
-        rawCanvas.height = sh;
-        const rawCtx = rawCanvas.getContext('2d');
-        rawCtx.drawImage(img, sx, sy, sw, sh, 0, 0, sw, sh);
-        const rawDataUrl = rawCanvas.toDataURL('image/png');
-
-        // OCRに最適な文字サイズへスケーリング（小さすぎれば拡大、大きすぎれば適正サイズへ）
-        let scale = 1;
-        if (sh < 140) {
-          scale = Math.min(3, Math.ceil(220 / sh));
-        } else if (sh > 420) {
-          scale = 340 / sh;
-        }
-        const scaledW = Math.max(1, Math.round(sw * scale));
-        const scaledH = Math.max(1, Math.round(sh * scale));
-
-        const workCanvas = document.createElement('canvas');
-        workCanvas.width = scaledW;
-        workCanvas.height = scaledH;
-        const workCtx = workCanvas.getContext('2d', { willReadFrequently: true });
-        workCtx.imageSmoothingEnabled = true;
-        workCtx.imageSmoothingQuality = 'high';
-        workCtx.drawImage(rawCanvas, 0, 0, scaledW, scaledH);
-
-        let modeLabel = '前処理なし';
-
-        if (state.preprocess !== 'none') {
-          const imageData = workCtx.getImageData(0, 0, scaledW, scaledH);
-          const data = imageData.data;
-          const pixelCount = data.length / 4;
-          const lumArray = new Float32Array(pixelCount);
-          const hist = new Uint32Array(256);
-
-          // 全ピクセルの輝度とヒストグラムを計算
-          for (let i = 0, p = 0; i < data.length; i += 4, p++) {
-            const lum = 0.299 * data[i] + 0.587 * data[i + 1] + 0.114 * data[i + 2];
-            lumArray[p] = lum;
-            hist[Math.min(255, Math.max(0, Math.round(lum)))]++;
-          }
-
-          // 外周ピクセルのヒストグラムから「背景色の中央値」を推定（赤背景や大文字に引っ張られない）
-          const borderHist = new Uint32Array(256);
-          let borderCount = 0;
-          const borderThickness = Math.max(1, Math.min(4, Math.floor(Math.min(scaledW, scaledH) * 0.08)));
-          for (let y = 0; y < scaledH; y++) {
-            for (let x = 0; x < scaledW; x++) {
-              if (y < borderThickness || y >= scaledH - borderThickness || x < borderThickness || x >= scaledW - borderThickness) {
-                const v = Math.min(255, Math.max(0, Math.round(lumArray[y * scaledW + x])));
-                borderHist[v]++;
-                borderCount++;
-              }
-            }
-          }
-
-          let borderLum = 128;
-          if (borderCount > 0) {
-            let bCum = 0;
-            const bHalf = borderCount * 0.5;
-            for (let v = 0; v < 256; v++) {
-              bCum += borderHist[v];
-              if (bCum >= bHalf) {
-                borderLum = v;
-                break;
-              }
-            }
-          }
-
-          // 0.5%点（最も暗い文字）と 99.5%点（最も明るい文字）を取得（短いタイトルにも対応）
-          let cum = 0;
-          let pLow = 0;
-          let pHigh = 255;
-          const targetLow = pixelCount * 0.005;
-          const targetHigh = pixelCount * 0.995;
-          for (let v = 0; v < 256; v++) {
-            cum += hist[v];
-            if (cum <= targetLow) pLow = v;
-            if (cum <= targetHigh) pHigh = v;
-          }
-
-          // 背景と文字のコントラスト方向でダークモード（暗背景＋明文字）を正確に判定
-          const brightContrast = pHigh - borderLum;
-          const darkContrast = borderLum - pLow;
-          const isDarkAuto = borderLum < 120 && brightContrast > 40 && brightContrast > darkContrast;
-
-          const shouldInvert =
-            state.preprocess === 'dark' ||
-            (state.preprocess === 'auto' && isDarkAuto);
-
-          modeLabel = shouldInvert
-            ? (state.preprocess === 'auto' ? '自動: ダーク反転正規化' : 'ダーク反転正規化')
-            : (state.preprocess === 'auto' ? '自動: ライト正規化' : 'ライト正規化');
-
-          // オートレベル正規化：どんな背景色でも「純白背景(255) ＋ 純黒文字(0)」へ変換
-          const effectiveBg = shouldInvert ? (255 - borderLum) : borderLum;
-          const effectiveDark = shouldInvert ? (255 - pHigh) : pLow;
-          const blackPoint = Math.min(effectiveDark + 16, effectiveBg - 28);
-          const whitePoint = Math.max(effectiveBg - 12, blackPoint + 20);
-          const range = Math.max(1, whitePoint - blackPoint);
-
-          for (let i = 0, p = 0; i < data.length; i += 4, p++) {
-            const lum = shouldInvert ? (255 - lumArray[p]) : lumArray[p];
-            let norm = ((lum - blackPoint) / range) * 255;
-            if (norm < 0) norm = 0;
-            else if (norm > 255) norm = 255;
-
-            data[i] = norm;
-            data[i + 1] = norm;
-            data[i + 2] = norm;
-            data[i + 3] = 255;
-          }
-          workCtx.putImageData(imageData, 0, 0);
-        }
-
-        // Tesseractの輪郭検出精度を高めるため、周囲に純白の余白（クワイエットゾーン 32px）を付与
-        const pad = 32;
-        const procCanvas = document.createElement('canvas');
-        procCanvas.width = scaledW + pad * 2;
-        procCanvas.height = scaledH + pad * 2;
-        const procCtx = procCanvas.getContext('2d');
-        procCtx.fillStyle = '#ffffff';
-        procCtx.fillRect(0, 0, procCanvas.width, procCanvas.height);
-        procCtx.drawImage(workCanvas, pad, pad);
-
-        const procDataUrl = procCanvas.toDataURL('image/png');
-        return { rawDataUrl, procDataUrl, procCanvas, modeLabel };
-      }
-
-      // ==========================================
-      // テキスト整形ロジック
-      // ==========================================
-      function cleanRecognizedText(rawText) {
-        let text = (rawText || '').replace(/\r\n?/g, '\n');
-
-        // 行頭・行末の空白をトリムし空行を除外
-        const lines = text
-          .split('\n')
-          .map(line => line.trim())
-          .filter(line => line.length > 0);
-
-        text = state.joinLines ? lines.join(' ') : lines.join('\n');
-
-        // 日本語文字（漢字・ひらがな・カタカナ・全角記号）間の不要な半角スペースを削除
-        if (state.removeJpSpaces) {
-          const jp = '[\\u3000-\\u303F\\u3040-\\u309F\\u30A0-\\u30FF\\u4E00-\\u9FFF\\uFF01-\\uFF60\\uFFE0-\\uFFE6]';
-          const reJpJp = new RegExp(`(${jp})[ \\t]+(?=${jp})`, 'g');
-          text = text.replace(reJpJp, '$1');
-          // 連続スペースを1つに圧縮
-          text = text.replace(/[ \t]{2,}/g, ' ');
-        }
-
-        return text.trim();
-      }
-
-      // ==========================================
-      // Tesseract.js ワーカー管理＆OCR実行
-      // ==========================================
-      async function getOrCreateWorker(lang) {
-        if (state.worker && state.workerLang === lang) {
-          return state.worker;
-        }
-
-        if (state.worker) {
-          try {
-            await state.worker.terminate();
-          } catch (e) { /* ignore */ }
-          state.worker = null;
-        }
-
-        setWorkerBadge('言語データ読込中...', 'bg-amber-400 animate-pulse');
-        els.firstLoadNote.classList.remove('hidden');
-        els.progressLabel.textContent = 'OCRエンジンを初期化しています...';
-        els.progressBar.style.width = '10%';
-
+      async function createConfiguredWorker(lang, trackProgress = false) {
         const worker = await Tesseract.createWorker(lang, 1, {
           logger: (m) => {
-            if (!m || !m.status) return;
+            if (!trackProgress || !m || !m.status) return;
             const pct = Math.round((m.progress || 0) * 100);
             if (m.status === 'loading tesseract core' || m.status === 'loading language traineddata') {
               els.progressLabel.textContent = `辞書データを読み込み中... (${pct}%)`;
@@ -835,125 +559,457 @@
           tessedit_pageseg_mode: '6',
           preserve_interword_spaces: '1'
         });
-
-        state.worker = worker;
-        state.workerLang = lang;
-        els.firstLoadNote.classList.add('hidden');
-        setWorkerBadge('OCR準備完了', 'bg-emerald-400');
         return worker;
       }
 
-      function loadImageFromFile(file) {
+      async function ensureScheduler(lang, desiredWorkers = 1) {
+        const targetCount = Math.min(MAX_PARALLEL_WORKERS, Math.max(1, desiredWorkers));
+
+        // 言語が変更された場合は既存スケジューラを破棄して再作成
+        if (state.scheduler && state.schedulerLang !== lang) {
+          try {
+            await state.scheduler.terminate();
+          } catch (e) { /* ignore */ }
+          state.scheduler = null;
+          state.workerCount = 0;
+          state.schedulerLang = null;
+        }
+
+        if (!state.scheduler) {
+          state.scheduler = Tesseract.createScheduler();
+          state.schedulerLang = lang;
+          state.workerCount = 0;
+        }
+
+        if (state.workerCount >= targetCount) {
+          return state.scheduler;
+        }
+
+        // 同時初期化の競合を防ぐ
+        if (state.workerInitPromise) {
+          await state.workerInitPromise;
+          if (state.workerCount >= targetCount) return state.scheduler;
+        }
+
+        const needed = targetCount - state.workerCount;
+        const isFirstWorker = state.workerCount === 0;
+
+        state.workerInitPromise = (async () => {
+          setWorkerBadge('言語データ読込中...', 'bg-amber-400 animate-pulse');
+          if (isFirstWorker) {
+            els.firstLoadNote.classList.remove('hidden');
+            els.progressLabel.textContent = 'OCRエンジンを初期化しています...';
+            els.progressBar.style.width = '10%';
+          }
+
+          const promises = [];
+          for (let i = 0; i < needed; i++) {
+            promises.push(createConfiguredWorker(lang, isFirstWorker && i === 0));
+          }
+          const workers = await Promise.all(promises);
+          workers.forEach((w) => {
+            state.scheduler.addWorker(w);
+            state.workerCount++;
+          });
+
+          els.firstLoadNote.classList.add('hidden');
+          setWorkerBadge(`OCR準備完了 (${state.workerCount}並列)`, 'bg-emerald-400');
+        })();
+
+        try {
+          await state.workerInitPromise;
+        } finally {
+          state.workerInitPromise = null;
+        }
+
+        return state.scheduler;
+      }
+
+      function loadImageFromDataUrl(dataUrl) {
         return new Promise((resolve, reject) => {
-          const url = URL.createObjectURL(file);
           const img = new Image();
-          img.onload = () => {
-            URL.revokeObjectURL(url);
-            resolve(img);
-          };
-          img.onerror = () => {
-            URL.revokeObjectURL(url);
-            reject(new Error('画像の読み込みに失敗しました'));
-          };
-          img.src = url;
+          img.onload = () => resolve(img);
+          img.onerror = () => reject(new Error('画像の読み込みに失敗しました'));
+          img.src = dataUrl;
         });
       }
 
-      async function runOcrOnImage(img, fileLabel = '') {
-        state.currentImage = img;
+      function focusBatchItem(item) {
+        if (!item || !item.img) return;
+        state.activeBatchId = item.id;
+        state.currentImage = item.img;
 
-        // 全体プレビュー更新
-        els.fullPreviewImg.src = img.src;
+        els.fullPreviewImg.src = item.dataUrl;
         els.fullPreviewImg.classList.remove('hidden');
         els.guideMock.classList.add('hidden');
         els.rerunBtn.disabled = false;
 
-        // 切り抜き＆前処理
-        const { rawDataUrl, procDataUrl, procCanvas, modeLabel } = prepareCropCanvas(img);
+        const { rawDataUrl, procDataUrl, modeLabel } = prepareCropCanvas(item.img);
         state.lastRawDataUrl = rawDataUrl;
         state.lastProcDataUrl = procDataUrl;
+        item.rawDataUrl = rawDataUrl;
         refreshCroppedPreview(modeLabel);
 
-        // OCR実行
-        const worker = await getOrCreateWorker(state.lang);
-        setWorkerBadge('認識中...', 'bg-rose-400 animate-pulse');
-        els.progressLabel.textContent = fileLabel ? `認識中: ${fileLabel}` : '文字を認識しています...';
-        els.progressBar.style.width = '20%';
-
-        const { data } = await worker.recognize(procCanvas);
-        const cleaned = cleanRecognizedText(data.text);
-
-        els.resultText.value = cleaned;
-        updateCharCount();
-        setWorkerBadge('OCR準備完了', 'bg-emerald-400');
-
-        if (cleaned) {
-          addHistoryItem(cleaned, rawDataUrl);
-          if (state.autoCopy) {
-            const copied = await copyToClipboard(cleaned);
-            if (copied) {
-              flashCopyStatus('✓ 自動コピーしました');
-            }
-          }
-        } else {
-          showToast('文字を検出できませんでした。取得領域や前処理設定を調整してみてください。', 'error');
+        if (item.text) {
+          els.resultText.value = item.text;
+          updateCharCount();
         }
-
-        return cleaned;
+        renderBatchList();
       }
 
-      async function handleFiles(fileList) {
-        if (state.isBusy) {
-          showToast('現在処理中です。完了までお待ちください。', 'info');
+      // ==========================================
+      // 複数画像バッチ管理・並列キュー処理
+      // ==========================================
+      function updateBatchHeaderUI() {
+        const total = state.batchItems.length;
+        if (total === 0) {
+          els.batchCard.classList.add('hidden');
           return;
         }
 
+        els.batchCard.classList.remove('hidden');
+        const doneCount = state.batchItems.filter(it => it.status === 'done').length;
+        const finishedCount = state.batchItems.filter(it => it.status === 'done' || it.status === 'error').length;
+        const pct = Math.round((finishedCount / total) * 100);
+
+        els.batchProgressBadge.textContent = `${doneCount} / ${total} 完了`;
+        els.batchOverallBar.style.width = `${pct}%`;
+
+        const hasText = state.batchItems.some(it => it.text && it.text.trim().length > 0);
+        els.copyBatchAllBtn.disabled = !hasText;
+        els.rerunBatchAllBtn.disabled = state.activeJobs > 0 || state.pendingQueue.length > 0;
+      }
+
+      function renderBatchList() {
+        updateBatchHeaderUI();
+        if (state.batchItems.length === 0) {
+          els.batchList.innerHTML = '';
+          return;
+        }
+
+        els.batchList.innerHTML = '';
+        state.batchItems.forEach((item, idx) => {
+          const isFocused = state.activeBatchId === item.id;
+          const card = document.createElement('div');
+          card.className = `rounded-xl p-3 border transition space-y-2 ${
+            isFocused
+              ? 'bg-slate-950 border-rose-500/70 ring-1 ring-rose-500/30'
+              : 'bg-slate-950/70 border-slate-800/90 hover:border-slate-700'
+          }`;
+
+          // 上段：番号・ファイル名・ステータスバッジ・操作
+          const topRow = document.createElement('div');
+          topRow.className = 'flex items-center justify-between gap-2';
+
+          const leftMeta = document.createElement('div');
+          leftMeta.className = 'flex items-center gap-2 min-w-0';
+
+          const numBadge = document.createElement('span');
+          numBadge.className = 'px-1.5 py-0.5 rounded bg-slate-800 text-slate-300 font-mono text-[10px] font-bold shrink-0';
+          numBadge.textContent = `#${idx + 1}`;
+
+          const nameSpan = document.createElement('span');
+          nameSpan.className = 'text-xs text-slate-300 font-medium truncate';
+          nameSpan.textContent = item.fileName;
+          nameSpan.title = item.fileName;
+
+          leftMeta.appendChild(numBadge);
+          leftMeta.appendChild(nameSpan);
+
+          const statusMap = {
+            queued: { label: '待機中', cls: 'bg-slate-800 text-slate-400' },
+            processing: { label: '認識中...', cls: 'bg-amber-500/20 text-amber-300 animate-pulse' },
+            done: { label: '完了', cls: 'bg-emerald-500/20 text-emerald-300' },
+            error: { label: '失敗', cls: 'bg-rose-500/20 text-rose-300' }
+          };
+          const st = statusMap[item.status] || statusMap.queued;
+
+          const statusBadge = document.createElement('span');
+          statusBadge.className = `px-2 py-0.5 rounded-full text-[10px] font-semibold shrink-0 ${st.cls}`;
+          statusBadge.textContent = st.label;
+
+          topRow.appendChild(leftMeta);
+          topRow.appendChild(statusBadge);
+
+          // 下段：切り抜きサムネイル ＋ テキスト入力欄 ＋ ボタン群
+          const bodyRow = document.createElement('div');
+          bodyRow.className = 'flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5';
+
+          const thumbBtn = document.createElement('button');
+          thumbBtn.type = 'button';
+          thumbBtn.title = 'クリックして全体プレビューを表示';
+          thumbBtn.className = 'w-full sm:w-24 h-12 rounded-lg bg-slate-900 border border-slate-800 hover:border-rose-500/60 overflow-hidden flex items-center justify-center shrink-0 cursor-pointer transition';
+          if (item.rawDataUrl) {
+            const thumbImg = document.createElement('img');
+            thumbImg.src = item.rawDataUrl;
+            thumbImg.alt = item.fileName;
+            thumbImg.className = 'max-w-full max-h-full object-contain';
+            thumbBtn.appendChild(thumbImg);
+          } else {
+            thumbBtn.innerHTML = '<span class="text-[10px] text-slate-500">準備中</span>';
+          }
+          thumbBtn.addEventListener('click', () => focusBatchItem(item));
+
+          const textInput = document.createElement('input');
+          textInput.type = 'text';
+          textInput.value = item.text || '';
+          textInput.placeholder = item.status === 'processing' ? '文字を認識しています...' : (item.status === 'queued' ? '順番待ち...' : '検出されませんでした（手動入力可）');
+          textInput.className = 'flex-1 min-w-0 rounded-lg bg-slate-900 border border-slate-800 focus:border-rose-500 px-3 py-2 text-xs sm:text-sm text-white placeholder-slate-500 focus:outline-none';
+          textInput.addEventListener('input', () => {
+            item.text = textInput.value;
+            if (state.activeBatchId === item.id) {
+              els.resultText.value = item.text;
+              updateCharCount();
+            }
+            updateBatchHeaderUI();
+          });
+
+          const btnGroup = document.createElement('div');
+          btnGroup.className = 'flex items-center gap-1.5 shrink-0';
+
+          const copyItemBtn = document.createElement('button');
+          copyItemBtn.type = 'button';
+          copyItemBtn.disabled = !item.text;
+          copyItemBtn.className = 'flex-1 sm:flex-none px-3 py-2 rounded-lg bg-slate-800 hover:bg-rose-600 disabled:opacity-40 text-slate-200 hover:text-white text-xs font-medium transition cursor-pointer';
+          copyItemBtn.textContent = 'コピー';
+          copyItemBtn.addEventListener('click', async () => {
+            if (!item.text) return;
+            const ok = await copyToClipboard(item.text);
+            if (ok) {
+              focusBatchItem(item);
+              flashCopyStatus('✓ コピーしました');
+              showToast(`#${idx + 1} のタイトルをコピーしました`, 'success');
+            }
+          });
+
+          const retryBtn = document.createElement('button');
+          retryBtn.type = 'button';
+          retryBtn.title = '今の取得領域で再認識';
+          retryBtn.disabled = item.status === 'processing';
+          retryBtn.className = 'p-2 rounded-lg bg-slate-800/80 hover:bg-slate-700 disabled:opacity-40 text-slate-300 transition cursor-pointer';
+          retryBtn.innerHTML = '<svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15" /></svg>';
+          retryBtn.addEventListener('click', () => {
+            enqueueBatchItems([item]);
+          });
+
+          const removeBtn = document.createElement('button');
+          removeBtn.type = 'button';
+          removeBtn.title = 'リストから削除';
+          removeBtn.className = 'p-2 rounded-lg text-slate-500 hover:text-rose-400 hover:bg-slate-800/80 transition cursor-pointer';
+          removeBtn.innerHTML = '<svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12"/></svg>';
+          removeBtn.addEventListener('click', () => {
+            state.batchItems = state.batchItems.filter(b => b.id !== item.id);
+            state.pendingQueue = state.pendingQueue.filter(b => b.id !== item.id);
+            renderBatchList();
+          });
+
+          btnGroup.appendChild(copyItemBtn);
+          btnGroup.appendChild(retryBtn);
+          btnGroup.appendChild(removeBtn);
+
+          bodyRow.appendChild(thumbBtn);
+          bodyRow.appendChild(textInput);
+          bodyRow.appendChild(btnGroup);
+
+          card.appendChild(topRow);
+          card.appendChild(bodyRow);
+          els.batchList.appendChild(card);
+        });
+      }
+
+      function enqueueBatchItems(items) {
+        items.forEach((item) => {
+          item.status = 'queued';
+          if (!state.pendingQueue.some(q => q.id === item.id)) {
+            state.pendingQueue.push(item);
+          }
+        });
+        renderBatchList();
+        pumpQueue();
+      }
+
+      async function pumpQueue() {
+        if (state.pendingQueue.length === 0) return;
+
+        // 複数枚あるときは2並列ワーカー、1枚だけのときは1ワーカーで起動
+        const totalPending = state.pendingQueue.length + state.activeJobs;
+        const desiredWorkers = totalPending > 1 ? MAX_PARALLEL_WORKERS : 1;
+
+        state.isBatchRunning = true;
+        els.progressOverlay.classList.remove('hidden');
+
+        try {
+          const scheduler = await ensureScheduler(state.lang, desiredWorkers);
+
+          while (state.pendingQueue.length > 0 && state.activeJobs < state.workerCount) {
+            const item = state.pendingQueue.shift();
+            if (!item) break;
+            processSingleBatchItem(scheduler, item);
+          }
+        } catch (err) {
+          console.error(err);
+          setWorkerBadge('エラー発生', 'bg-rose-500');
+          showToast(`OCR初期化エラー: ${err.message || '処理に失敗しました'}`, 'error');
+          state.pendingQueue.forEach(it => { it.status = 'error'; });
+          state.pendingQueue = [];
+          state.isBatchRunning = false;
+          els.progressOverlay.classList.add('hidden');
+          renderBatchList();
+        }
+      }
+
+      async function processSingleBatchItem(scheduler, item) {
+        state.activeJobs++;
+        item.status = 'processing';
+        setWorkerBadge(`認識中 (${state.activeJobs}件並列)...`, 'bg-rose-400 animate-pulse');
+        renderBatchList();
+        updateOverlayProgress();
+
+        try {
+          // 最新の取得領域＆前処理設定で切り抜き
+          const { rawDataUrl, procDataUrl, procCanvas, modeLabel } = prepareCropCanvas(item.img);
+          item.rawDataUrl = rawDataUrl;
+          item.procDataUrl = procDataUrl;
+          item.modeLabel = modeLabel;
+
+          // まだプレビューが空、またはこのアイテムが選択中ならプレビュー更新
+          if (!state.activeBatchId || state.activeBatchId === item.id) {
+            state.activeBatchId = item.id;
+            state.currentImage = item.img;
+            els.fullPreviewImg.src = item.dataUrl;
+            els.fullPreviewImg.classList.remove('hidden');
+            els.guideMock.classList.add('hidden');
+            els.rerunBtn.disabled = false;
+            state.lastRawDataUrl = rawDataUrl;
+            state.lastProcDataUrl = procDataUrl;
+            refreshCroppedPreview(modeLabel);
+          }
+
+          const { data } = await scheduler.addJob('recognize', procCanvas);
+          const cleaned = cleanRecognizedText(data.text);
+
+          item.text = cleaned;
+          item.status = 'done';
+
+          if (cleaned) {
+            addHistoryItem(cleaned, rawDataUrl);
+          }
+        } catch (err) {
+          console.error(err);
+          item.status = 'error';
+          item.text = '';
+        } finally {
+          state.activeJobs--;
+          renderBatchList();
+          updateOverlayProgress();
+
+          if (state.pendingQueue.length > 0) {
+            pumpQueue();
+          } else if (state.activeJobs === 0) {
+            onAllBatchJobsFinished();
+          }
+        }
+      }
+
+      function updateOverlayProgress() {
+        const total = state.batchItems.length || 1;
+        const finished = state.batchItems.filter(it => it.status === 'done' || it.status === 'error').length;
+        const pct = Math.max(12, Math.round((finished / total) * 100));
+        els.progressLabel.textContent = total > 1
+          ? `複数枚を一括認識中... (${finished} / ${total} 枚完了)`
+          : '文字を認識しています...';
+        els.progressBar.style.width = `${pct}%`;
+      }
+
+      async function onAllBatchJobsFinished() {
+        state.isBatchRunning = false;
+        els.progressOverlay.classList.add('hidden');
+        setWorkerBadge(`OCR準備完了 (${state.workerCount}並列)`, 'bg-emerald-400');
+
+        const validTexts = state.batchItems
+          .map(it => (it.text || '').trim())
+          .filter(t => t.length > 0);
+
+        if (validTexts.length === 0) {
+          showToast('文字を検出できませんでした。取得領域や前処理設定を調整してみてください。', 'error');
+          return;
+        }
+
+        const combined = validTexts.join('\n');
+        els.resultText.value = combined;
+        updateCharCount();
+
+        if (state.autoCopy) {
+          const copied = await copyToClipboard(combined);
+          if (copied) {
+            flashCopyStatus(
+              validTexts.length > 1
+                ? `✓ ${validTexts.length}件まとめて自動コピーしました`
+                : '✓ 自動コピーしました'
+            );
+          }
+        }
+
+        if (state.batchItems.length > 1) {
+          showToast(`${validTexts.length} / ${state.batchItems.length} 枚のタイトル抽出が完了しました！`, 'success');
+        } else {
+          showToast(state.autoCopy ? 'タイトルを抽出してコピーしました！' : 'タイトルを抽出しました！', 'success');
+        }
+      }
+
+      async function handleFiles(fileList) {
         const files = Array.from(fileList).filter(f => f.type && f.type.startsWith('image/'));
         if (files.length === 0) {
           showToast('画像ファイル（PNG / JPG / WebP など）を選択してください。', 'error');
           return;
         }
 
-        state.isBusy = true;
-        els.progressOverlay.classList.remove('hidden');
-        els.progressBar.style.width = '5%';
-
-        try {
-          const results = [];
-          for (let i = 0; i < files.length; i++) {
-            const file = files[i];
-            const label = files.length > 1 ? `(${i + 1}/${files.length}) ${file.name}` : file.name;
-            const img = await loadImageFromFile(file);
-            // DataURL化してimg.srcを保持（再認識・全体プレビュー用）
-            const dataUrl = await fileToDataUrl(file);
-            img.src = dataUrl;
-            const text = await runOcrOnImage(img, label);
-            if (text) results.push(text);
-          }
-
-          if (files.length > 1 && results.length > 0) {
-            const combined = results.join('\n');
-            els.resultText.value = combined;
-            updateCharCount();
-            if (state.autoCopy) {
-              const copied = await copyToClipboard(combined);
-              if (copied) {
-                flashCopyStatus(`✓ ${results.length}件まとめてコピーしました`);
-              }
-            }
-            showToast(`${results.length}枚のスクリーンショットからタイトルを抽出しました`, 'success');
-          } else if (results.length === 1) {
-            showToast(state.autoCopy ? 'タイトルを抽出してコピーしました！' : 'タイトルを抽出しました！', 'success');
-          }
-        } catch (err) {
-          console.error(err);
-          setWorkerBadge('エラー発生', 'bg-rose-500');
-          showToast(`認識エラー: ${err.message || '処理に失敗しました'}`, 'error');
-        } finally {
-          state.isBusy = false;
-          els.progressOverlay.classList.add('hidden');
-          els.fileInput.value = '';
+        // 新規ドロップ時に前回の処理がすべて完了済みで、かつ1枚だけの単発だった場合はリストを入れ替えてスッキリ表示
+        const hasOngoing = state.activeJobs > 0 || state.pendingQueue.length > 0;
+        if (!hasOngoing && files.length === 1 && state.batchItems.length <= 1) {
+          state.batchItems = [];
+          state.activeBatchId = null;
         }
+
+        const newItems = [];
+        for (const file of files) {
+          try {
+            const dataUrl = await fileToDataUrl(file);
+            const img = await loadImageFromDataUrl(dataUrl);
+            const { rawDataUrl } = prepareCropCanvas(img);
+
+            const item = {
+              id: `${Date.now()}_${Math.random().toString(36).slice(2, 8)}`,
+              fileName: file.name || '貼り付け画像.png',
+              dataUrl,
+              img,
+              rawDataUrl,
+              procDataUrl: '',
+              modeLabel: '',
+              text: '',
+              status: 'queued'
+            };
+            state.batchItems.push(item);
+            newItems.push(item);
+          } catch (err) {
+            console.error(err);
+            showToast(`${file.name} の読み込みに失敗しました`, 'error');
+          }
+        }
+
+        els.fileInput.value = '';
+        if (newItems.length === 0) return;
+
+        // 最初の画像をプレビューに表示
+        if (!state.activeBatchId || !hasOngoing) {
+          focusBatchItem(newItems[0]);
+        }
+
+        if (newItems.length > 1) {
+          showToast(`${newItems.length}枚の画像を読み込みました。順番に認識します...`, 'info');
+        }
+
+        enqueueBatchItems(newItems);
       }
 
       function fileToDataUrl(file) {
@@ -1053,13 +1109,13 @@
       // ==========================================
       // イベントリスナー登録
       // ==========================================
-      // ドロップゾーン：クリック＆ドラッグ＆ドロップ
+      // ドロップゾーン：クリック＆ドラッグ＆ドロップ（処理中でも追加選択可能）
       els.dropZone.addEventListener('click', () => {
-        if (!state.isBusy) els.fileInput.click();
+        els.fileInput.click();
       });
 
       els.dropZone.addEventListener('keydown', (e) => {
-        if ((e.key === 'Enter' || e.key === ' ') && !state.isBusy) {
+        if (e.key === 'Enter' || e.key === ' ') {
           e.preventDefault();
           els.fileInput.click();
         }
@@ -1093,57 +1149,89 @@
         }
       });
 
-      // ページ全体への Ctrl+V / ⌘V 画像貼り付け対応
-      window.addEventListener('paste', (e) => {
-        if (!e.clipboardData || !e.clipboardData.items) return;
-        const imageFiles = [];
-        for (const item of e.clipboardData.items) {
-          if (item.type && item.type.startsWith('image/')) {
-            const file = item.getAsFile();
-            if (file) imageFiles.push(file);
+      // ページ全体のどこへドラッグ＆ドロップしても複数枚一括アップロード可能にする
+      let globalDragDepth = 0;
+      window.addEventListener('dragenter', (e) => {
+        if (e.dataTransfer && Array.from(e.dataTransfer.types || []).includes('Files')) {
+          e.preventDefault();
+          globalDragDepth++;
+          els.globalDropOverlay.classList.remove('hidden');
+        }
+      });
+      window.addEventListener('dragover', (e) => {
+        if (e.dataTransfer && Array.from(e.dataTransfer.types || []).includes('Files')) {
+          e.preventDefault();
+        }
+      });
+      window.addEventListener('dragleave', (e) => {
+        if (globalDragDepth > 0) {
+          globalDragDepth--;
+          if (globalDragDepth === 0) {
+            els.globalDropOverlay.classList.add('hidden');
           }
         }
-        if (imageFiles.length > 0) {
-          e.preventDefault();
-          handleFiles(imageFiles);
+      });
+      window.addEventListener('drop', (e) => {
+        e.preventDefault();
+        globalDragDepth = 0;
+        els.globalDropOverlay.classList.add('hidden');
+        if (e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files.length > 0) {
+          handleFiles(e.dataTransfer.files);
         }
       });
 
-      // コピーボタン＆テキスト編集
-      els.copyBtn.addEventListener('click', async () => {
-        const text = els.resultText.value;
-        if (!text.trim()) {
-          showToast('コピーするテキストがありません', 'info');
+      // ページ全体への Ctrl+V / ⌘V 画像貼り付け対応
+      // 再認識ボタン（現在プレビュー中の画像を今の範囲で再認識）
+      els.rerunBtn.addEventListener('click', () => {
+        if (!state.currentImage) return;
+        const target = state.batchItems.find(b => b.id === state.activeBatchId) || state.batchItems[0];
+        if (target) {
+          enqueueBatchItems([target]);
+        }
+      });
+
+      // 一括読み込みリストのアクションボタン
+      els.copyBatchAllBtn.addEventListener('click', async () => {
+        const texts = state.batchItems.map(it => (it.text || '').trim()).filter(Boolean);
+        if (texts.length === 0) return;
+        const combined = texts.join('\n');
+        const ok = await copyToClipboard(combined);
+        if (ok) {
+          els.resultText.value = combined;
+          updateCharCount();
+          flashCopyStatus(`✓ ${texts.length}件まとめてコピーしました`);
+          showToast(`${texts.length}件のタイトルをまとめてコピーしました！`, 'success');
+        }
+      });
+
+      els.rerunBatchAllBtn.addEventListener('click', () => {
+        if (state.batchItems.length === 0) return;
+        showToast(`${state.batchItems.length}枚を現在の領域設定で再認識します...`, 'info');
+        enqueueBatchItems(state.batchItems);
+      });
+
+      els.clearBatchBtn.addEventListener('click', () => {
+        if (state.activeJobs > 0) {
+          showToast('認識処理が完了してからクリアしてください', 'info');
           return;
         }
-        const ok = await copyToClipboard(text);
-        if (ok) {
-          flashCopyStatus('✓ クリップボードにコピーしました');
-          showToast('コピーしました！', 'success');
-        } else {
-          showToast('コピーに失敗しました。テキストを手動選択してください。', 'error');
-        }
+        state.batchItems = [];
+        state.pendingQueue = [];
+        state.activeBatchId = null;
+        renderBatchList();
+        showToast('一括読み込みリストをクリアしました', 'info');
       });
 
-      els.resultText.addEventListener('input', updateCharCount);
-
-      // 再認識ボタン
-      els.rerunBtn.addEventListener('click', async () => {
-        if (!state.currentImage || state.isBusy) return;
-        state.isBusy = true;
-        els.progressOverlay.classList.remove('hidden');
-        try {
-          const text = await runOcrOnImage(state.currentImage, '再認識中');
-          if (text) {
-            showToast(state.autoCopy ? '再認識してコピーしました！' : '再認識が完了しました！', 'success');
-          }
-        } catch (err) {
-          console.error(err);
-          showToast('再認識中にエラーが発生しました', 'error');
-        } finally {
-          state.isBusy = false;
-          els.progressOverlay.classList.add('hidden');
-        }
+      // アイコンPNG保存ボタン
+      els.downloadIconBtn.addEventListener('click', () => {
+        if (!state.appIconDataUrl) return;
+        const a = document.createElement('a');
+        a.href = state.appIconDataUrl;
+        a.download = 'favicon.png';
+        document.body.appendChild(a);
+        a.click();
+        document.body.removeChild(a);
+        showToast('favicon.png（512×512）を保存しました！', 'success');
       });
 
       // 履歴一括コピー＆クリア
@@ -1252,38 +1340,87 @@
       });
 
       // ==========================================
-      // PWA・ファビコン用のアプリアイコンをCanvasから動的生成
+      // PWA・ファビコン用の高解像度アプリアイコンをCanvasから動的生成
       // ==========================================
+      function drawRoundedRect(ctx, x, y, w, h, r) {
+        ctx.beginPath();
+        ctx.moveTo(x + r, y);
+        ctx.arcTo(x + w, y, x + w, y + h, r);
+        ctx.arcTo(x + w, y + h, x, y + h, r);
+        ctx.arcTo(x, y + h, x, y, r);
+        ctx.arcTo(x, y, x + w, y, r);
+        ctx.closePath();
+      }
+
       function generateAppIcons() {
         try {
           const c = document.createElement('canvas');
-          c.width = 180;
-          c.height = 180;
+          c.width = 512;
+          c.height = 512;
           const ctx = c.getContext('2d');
-          const grad = ctx.createLinearGradient(0, 0, 180, 180);
+
+          // 外枠グラデーション
+          const grad = ctx.createLinearGradient(0, 0, 512, 512);
           grad.addColorStop(0, '#f43f5e');
+          grad.addColorStop(0.55, '#ec4899');
           grad.addColorStop(1, '#f59e0b');
           ctx.fillStyle = grad;
-          ctx.fillRect(0, 0, 180, 180);
+          drawRoundedRect(ctx, 0, 0, 512, 512, 112);
+          ctx.fill();
 
-          ctx.strokeStyle = '#ffffff';
+          // 内側ダークカード
+          ctx.fillStyle = 'rgba(15, 23, 42, 0.88)';
+          drawRoundedRect(ctx, 44, 44, 424, 424, 84);
+          ctx.fill();
+
+          // 抽出領域ハイライト帯
+          ctx.fillStyle = 'rgba(244, 63, 94, 0.28)';
+          ctx.strokeStyle = '#fb7185';
           ctx.lineWidth = 10;
-          ctx.strokeRect(32, 54, 116, 72);
+          drawRoundedRect(ctx, 76, 176, 360, 160, 28);
+          ctx.fill();
+          ctx.stroke();
 
+          // 四隅スキャンフレーム
+          ctx.strokeStyle = '#ffffff';
+          ctx.lineWidth = 22;
+          ctx.lineCap = 'round';
+          ctx.lineJoin = 'round';
+          const corners = [
+            [[100, 156], [100, 100], [156, 100]],
+            [[356, 100], [412, 100], [412, 156]],
+            [[100, 356], [100, 412], [156, 412]],
+            [[356, 412], [412, 412], [412, 356]]
+          ];
+          corners.forEach(([p1, p2, p3]) => {
+            ctx.beginPath();
+            ctx.moveTo(p1[0], p1[1]);
+            ctx.lineTo(p2[0], p2[1]);
+            ctx.lineTo(p3[0], p3[1]);
+            ctx.stroke();
+          });
+
+          // テキストライン
           ctx.fillStyle = '#ffffff';
-          ctx.font = 'bold 34px sans-serif';
-          ctx.textAlign = 'center';
-          ctx.textBaseline = 'middle';
-          ctx.fillText('OCR', 90, 92);
+          drawRoundedRect(ctx, 120, 218, 272, 28, 14);
+          ctx.fill();
+
+          ctx.fillStyle = '#fde68a';
+          drawRoundedRect(ctx, 120, 268, 188, 28, 14);
+          ctx.fill();
+
+          // アクセントドット
+          ctx.fillStyle = '#34d399';
+          ctx.beginPath();
+          ctx.arc(364, 282, 16, 0, Math.PI * 2);
+          ctx.fill();
 
           const iconUrl = c.toDataURL('image/png');
-          const appleIcon = document.createElement('link');
-          appleIcon.rel = 'apple-touch-icon';
-          appleIcon.href = iconUrl;
-          document.head.appendChild(appleIcon);
+          state.appIconDataUrl = iconUrl;
 
+          // ローカルプレビューや画像未配置時にもフォールバック表示されるよう設定
           const favIcon = document.createElement('link');
-          favIcon.rel = 'icon';
+          favIcon.rel = 'alternate icon';
           favIcon.type = 'image/png';
           favIcon.href = iconUrl;
           document.head.appendChild(favIcon);
