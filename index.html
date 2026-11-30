@@ -62,10 +62,39 @@
     <!-- ヘッダー -->
     <header class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 pb-5 mb-6 border-b border-slate-800/80">
       <div class="flex items-center gap-3">
-        <div class="w-10 h-10 rounded-xl bg-gradient-to-br from-rose-500 to-amber-500 flex items-center justify-center shadow-lg shadow-rose-500/20 shrink-0">
-          <svg class="w-5 h-5 text-white" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
-            <path stroke-linecap="round" stroke-linejoin="round" d="M3 7V5a2 2 0 012-2h2m10 0h2a2 2 0 012 2v2m0 10v2a2 2 0 01-2 2h-2M7 21H5a2 2 0 01-2-2v-2" />
-            <path stroke-linecap="round" stroke-linejoin="round" d="M7 10h10M7 14h6" />
+        <div class="w-11 h-11 rounded-xl overflow-hidden shadow-lg shadow-rose-500/25 shrink-0 flex items-center justify-center">
+          <img
+            src="./favicon.svg"
+            alt="RipOC アイコン"
+            class="w-full h-full object-cover"
+            onerror="this.classList.add('hidden'); this.nextElementSibling.classList.remove('hidden');"
+          />
+          <!-- プレビュー環境や favicon.svg 未配置時でも同一アイコンを表示する内蔵SVG -->
+          <svg class="hidden w-full h-full" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" aria-hidden="true">
+            <defs>
+              <linearGradient id="headerBgGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+                <stop offset="0%" stop-color="#f43f5e" />
+                <stop offset="55%" stop-color="#ec4899" />
+                <stop offset="100%" stop-color="#f59e0b" />
+              </linearGradient>
+              <linearGradient id="headerBandGrad" x1="0%" y1="0%" x2="100%" y2="0%">
+                <stop offset="0%" stop-color="#ffffff" stop-opacity="0.28" />
+                <stop offset="100%" stop-color="#ffffff" stop-opacity="0.14" />
+              </linearGradient>
+            </defs>
+            <rect x="0" y="0" width="512" height="512" rx="112" fill="url(#headerBgGrad)" />
+            <rect x="44" y="44" width="424" height="424" rx="84" fill="#0f172a" fill-opacity="0.88" />
+            <rect x="76" y="176" width="360" height="160" rx="28" fill="#f43f5e" fill-opacity="0.24" stroke="#fb7185" stroke-width="10" />
+            <rect x="82" y="182" width="348" height="148" rx="22" fill="url(#headerBandGrad)" />
+            <g fill="none" stroke="#ffffff" stroke-width="22" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M 100 156 L 100 112 Q 100 100 112 100 L 156 100" />
+              <path d="M 356 100 L 400 100 Q 412 100 412 112 L 412 156" />
+              <path d="M 100 356 L 100 400 Q 100 412 112 412 L 156 412" />
+              <path d="M 356 412 L 400 412 Q 412 412 412 400 L 412 356" />
+            </g>
+            <rect x="120" y="218" width="272" height="28" rx="14" fill="#ffffff" />
+            <rect x="120" y="268" width="188" height="28" rx="14" fill="#fde68a" />
+            <circle cx="364" cy="282" r="16" fill="#34d399" />
           </svg>
         </div>
         <div>
