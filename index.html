@@ -5,9 +5,11 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-  <meta name="apple-mobile-web-app-title" content="タイトル抽出">
-  <meta name="theme-color" content="#0f172a">
-  <title>スクショ タイトル抽出ツール (Screenshot Title OCR)</title>
+  <meta name="apple-mobile-web-app-title" content="RipOC">
+  <meta name="theme-color" content="#f43f5e">
+  <meta property="og:title" content="RipOC — スクショ タイトル抽出ツール">
+  <meta property="og:description" content="iPhone 17e 領域指定・複数枚一括対応・ブラウザ完結OCRツール">
+  <title>RipOC — スクショ タイトル抽出ツール</title>
 
   <!-- サイトアイコン（GitHubの同階層に favicon.svg / favicon.png を置くと優先反映） -->
   <link rel="icon" type="image/svg+xml" href="./favicon.svg">
@@ -67,8 +69,11 @@
           </svg>
         </div>
         <div>
-          <h1 class="text-lg sm:text-xl font-bold tracking-tight text-white">スクショ タイトル抽出ツール</h1>
-          <p class="text-xs text-slate-400">iPhone 17e 領域指定・ブラウザ完結OCR（画像は外部送信されません）</p>
+          <div class="flex items-center gap-2">
+            <h1 class="text-lg sm:text-xl font-bold tracking-tight text-white">RipOC</h1>
+            <span class="px-2 py-0.5 rounded-md bg-rose-500/15 border border-rose-500/30 text-[10px] font-semibold text-rose-300 tracking-wide">OCR TOOL</span>
+          </div>
+          <p class="text-xs text-slate-400">スクショ タイトル抽出ツール｜iPhone 17e 領域指定・ブラウザ完結OCR（画像は外部送信されません）</p>
         </div>
       </div>
 
@@ -535,6 +540,339 @@
         removeJpSpacesToggle: document.getElementById('removeJpSpacesToggle'),
         joinLinesToggle: document.getElementById('joinLinesToggle')
       };
+
+      // ==========================================
+      // 通知・UIヘルパー関数
+      // ==========================================
+      function showToast(message, type = 'info') {
+        const colors = {
+          success: 'bg-emerald-950/95 border-emerald-500/50 text-emerald-200',
+          error: 'bg-rose-950/95 border-rose-500/50 text-rose-200',
+          info: 'bg-slate-900/95 border-slate-700 text-slate-200'
+        };
+        const toast = document.createElement('div');
+        toast.className = `pointer-events-auto px-4 py-2.5 rounded-xl border shadow-xl text-xs sm:text-sm font-medium backdrop-blur-md transition-all duration-200 translate-y-2 opacity-0 ${colors[type] || colors.info}`;
+        toast.textContent = message;
+        els.toastContainer.appendChild(toast);
+
+        requestAnimationFrame(() => {
+          toast.classList.remove('translate-y-2', 'opacity-0');
+        });
+
+        setTimeout(() => {
+          toast.classList.add('translate-y-2', 'opacity-0');
+          setTimeout(() => toast.remove(), 220);
+        }, 3000);
+      }
+
+      function setWorkerBadge(text, dotClass) {
+        els.workerStatusText.textContent = text;
+        els.workerDot.className = `w-2 h-2 rounded-full ${dotClass}`;
+      }
+
+      function updateCharCount() {
+        const len = (els.resultText.value || '').length;
+        els.charCount.textContent = `${len} 文字`;
+      }
+
+      let copyStatusTimer = null;
+      function flashCopyStatus(message = '✓ コピーしました') {
+        els.copyStatus.textContent = message;
+        els.copyStatus.classList.remove('opacity-0');
+        if (copyStatusTimer) clearTimeout(copyStatusTimer);
+        copyStatusTimer = setTimeout(() => {
+          els.copyStatus.classList.add('opacity-0');
+        }, 2400);
+      }
+
+      // iFrame環境でも確実に動作するよう execCommand 優先＋フォールバックでコピー
+      async function copyToClipboard(text) {
+        if (!text) return false;
+        try {
+          const ta = document.createElement('textarea');
+          ta.value = text;
+          ta.setAttribute('readonly', '');
+          ta.style.position = 'fixed';
+          ta.style.top = '-9999px';
+          ta.style.left = '-9999px';
+          document.body.appendChild(ta);
+          ta.focus();
+          ta.select();
+          const ok = document.execCommand('copy');
+          document.body.removeChild(ta);
+          if (ok) return true;
+        } catch (e) { /* fallback below */ }
+
+        try {
+          if (navigator.clipboard && navigator.clipboard.writeText) {
+            await navigator.clipboard.writeText(text);
+            return true;
+          }
+        } catch (e) { /* ignore */ }
+        return false;
+      }
+
+      // ==========================================
+      // 設定の保存・読み込み（localStorage）
+      // ==========================================
+      function saveSettings() {
+        try {
+          const payload = {
+            crop: state.crop,
+            lang: state.lang,
+            preprocess: state.preprocess,
+            autoCopy: state.autoCopy,
+            removeJpSpaces: state.removeJpSpaces,
+            joinLines: state.joinLines
+          };
+          localStorage.setItem(STORAGE_KEY, JSON.stringify(payload));
+        } catch (e) { /* ignore */ }
+      }
+
+      function loadSettings() {
+        try {
+          const raw = localStorage.getItem(STORAGE_KEY);
+          if (raw) {
+            const saved = JSON.parse(raw);
+            if (saved.crop) {
+              state.crop = {
+                top: typeof saved.crop.top === 'number' ? saved.crop.top : DEFAULT_CROP.top,
+                bottom: typeof saved.crop.bottom === 'number' ? saved.crop.bottom : DEFAULT_CROP.bottom,
+                left: typeof saved.crop.left === 'number' ? saved.crop.left : DEFAULT_CROP.left,
+                right: typeof saved.crop.right === 'number' ? saved.crop.right : DEFAULT_CROP.right
+              };
+            }
+            if (saved.lang) state.lang = saved.lang;
+            if (saved.preprocess) state.preprocess = saved.preprocess;
+            if (typeof saved.autoCopy === 'boolean') state.autoCopy = saved.autoCopy;
+            if (typeof saved.removeJpSpaces === 'boolean') state.removeJpSpaces = saved.removeJpSpaces;
+            if (typeof saved.joinLines === 'boolean') state.joinLines = saved.joinLines;
+          }
+        } catch (e) { /* ignore */ }
+
+        els.cropTopRange.value = state.crop.top;
+        els.cropBottomRange.value = state.crop.bottom;
+        els.cropLeftRange.value = state.crop.left;
+        els.cropRightRange.value = state.crop.right;
+        els.langSelect.value = state.lang;
+        els.preprocessSelect.value = state.preprocess;
+        els.autoCopyToggle.checked = state.autoCopy;
+        els.removeJpSpacesToggle.checked = state.removeJpSpaces;
+        els.joinLinesToggle.checked = state.joinLines;
+
+        updateCropOverlayUI();
+      }
+
+      // ==========================================
+      // 取得領域プレビュー＆画像前処理パイプライン
+      // ==========================================
+      function updateCropOverlayUI() {
+        const { top, bottom, left, right } = state.crop;
+        const height = Math.max(1, bottom - top);
+        const width = Math.max(1, right - left);
+
+        els.cropTopVal.textContent = `${top.toFixed(1)}%`;
+        els.cropBottomVal.textContent = `${bottom.toFixed(1)}%`;
+        els.cropLeftVal.textContent = `${left.toFixed(1)}%`;
+        els.cropRightVal.textContent = `${right.toFixed(1)}%`;
+
+        els.maskTop.style.height = `${top}%`;
+        els.maskBottom.style.height = `${100 - bottom}%`;
+
+        els.maskLeft.style.top = `${top}%`;
+        els.maskLeft.style.height = `${height}%`;
+        els.maskLeft.style.width = `${left}%`;
+
+        els.maskRight.style.top = `${top}%`;
+        els.maskRight.style.height = `${height}%`;
+        els.maskRight.style.width = `${100 - right}%`;
+
+        els.cropBox.style.top = `${top}%`;
+        els.cropBox.style.height = `${height}%`;
+        els.cropBox.style.left = `${left}%`;
+        els.cropBox.style.width = `${width}%`;
+
+        els.cropBoxLabel.classList.toggle('hidden', height < 6);
+
+        // すでに画像が読み込まれている場合は切り抜きプレビューを即時更新
+        if (state.currentImage) {
+          const { rawDataUrl, procDataUrl, modeLabel } = prepareCropCanvas(state.currentImage);
+          state.lastRawDataUrl = rawDataUrl;
+          state.lastProcDataUrl = procDataUrl;
+          refreshCroppedPreview(modeLabel);
+        }
+      }
+
+      function refreshCroppedPreview(modeLabel) {
+        const src = state.showProcessed ? state.lastProcDataUrl : state.lastRawDataUrl;
+        if (src) {
+          els.croppedPreviewImg.src = src;
+          els.croppedPreviewImg.classList.remove('hidden');
+          els.croppedPlaceholder.classList.add('hidden');
+        }
+        if (modeLabel) {
+          els.preprocessBadge.textContent = modeLabel;
+          els.preprocessBadge.classList.remove('hidden');
+        }
+      }
+
+      // 切り抜き＋背景正規化＋クワイエットゾーン付与（赤背景やダークモードでも高精度認識）
+      function prepareCropCanvas(img) {
+        const natW = img.naturalWidth || img.width;
+        const natH = img.naturalHeight || img.height;
+
+        const sx = Math.round((state.crop.left / 100) * natW);
+        const sy = Math.round((state.crop.top / 100) * natH);
+        const sw = Math.max(1, Math.round(((state.crop.right - state.crop.left) / 100) * natW));
+        const sh = Math.max(1, Math.round(((state.crop.bottom - state.crop.top) / 100) * natH));
+
+        // 切り抜き元画像（サムネイル・確認用）
+        const rawCanvas = document.createElement('canvas');
+        rawCanvas.width = sw;
+        rawCanvas.height = sh;
+        const rawCtx = rawCanvas.getContext('2d');
+        rawCtx.drawImage(img, sx, sy, sw, sh, 0, 0, sw, sh);
+        const rawDataUrl = rawCanvas.toDataURL('image/png');
+
+        // OCRに最適な文字サイズへスケーリング
+        let scale = 1;
+        if (sh < 140) {
+          scale = Math.min(3, Math.ceil(220 / sh));
+        } else if (sh > 420) {
+          scale = 340 / sh;
+        }
+        const scaledW = Math.max(1, Math.round(sw * scale));
+        const scaledH = Math.max(1, Math.round(sh * scale));
+
+        const workCanvas = document.createElement('canvas');
+        workCanvas.width = scaledW;
+        workCanvas.height = scaledH;
+        const workCtx = workCanvas.getContext('2d', { willReadFrequently: true });
+        workCtx.imageSmoothingEnabled = true;
+        workCtx.imageSmoothingQuality = 'high';
+        workCtx.drawImage(rawCanvas, 0, 0, scaledW, scaledH);
+
+        let modeLabel = '前処理なし';
+
+        if (state.preprocess !== 'none') {
+          const imageData = workCtx.getImageData(0, 0, scaledW, scaledH);
+          const data = imageData.data;
+          const pixelCount = data.length / 4;
+          const lumArray = new Float32Array(pixelCount);
+          const hist = new Uint32Array(256);
+
+          // 全ピクセルの輝度とヒストグラムを算出
+          for (let i = 0, p = 0; i < data.length; i += 4, p++) {
+            const lum = 0.299 * data[i] + 0.587 * data[i + 1] + 0.114 * data[i + 2];
+            lumArray[p] = lum;
+            hist[Math.min(255, Math.max(0, Math.round(lum)))]++;
+          }
+
+          // 外周ピクセルのヒストグラム中央値から「背景輝度」を堅牢に推定
+          const borderHist = new Uint32Array(256);
+          let borderCount = 0;
+          const borderThickness = Math.max(1, Math.min(4, Math.floor(Math.min(scaledW, scaledH) * 0.06)));
+          for (let y = 0; y < scaledH; y++) {
+            for (let x = 0; x < scaledW; x++) {
+              if (y < borderThickness || y >= scaledH - borderThickness || x < borderThickness || x >= scaledW - borderThickness) {
+                const l = Math.min(255, Math.max(0, Math.round(lumArray[y * scaledW + x])));
+                borderHist[l]++;
+                borderCount++;
+              }
+            }
+          }
+          let bgLum = 128;
+          if (borderCount > 0) {
+            let bcum = 0;
+            const halfBorder = borderCount * 0.5;
+            for (let v = 0; v < 256; v++) {
+              bcum += borderHist[v];
+              if (bcum >= halfBorder) {
+                bgLum = v;
+                break;
+              }
+            }
+          }
+
+          // 上位・下位パーセンタイルで文字のコントラスト方向を検出（短いタイトルでも反応するよう1% / 99%を使用）
+          let cum = 0;
+          let p1 = 0, p99 = 255;
+          const target1 = Math.max(1, pixelCount * 0.01);
+          const target99 = pixelCount * 0.99;
+          for (let v = 0; v < 256; v++) {
+            cum += hist[v];
+            if (cum <= target1) p1 = v;
+            if (cum <= target99) p99 = v;
+          }
+
+          const darkDiff = Math.max(0, bgLum - p1);   // 背景より暗い文字の強さ
+          const lightDiff = Math.max(0, p99 - bgLum); // 背景より明るい文字の強さ
+
+          // ダークモード判定：背景より明るい文字のコントラストが明確に強い場合のみ反転
+          const shouldInvert = state.preprocess === 'dark' ||
+            (state.preprocess === 'auto' && bgLum < 120 && lightDiff > darkDiff + 18 && lightDiff > 35);
+
+          modeLabel = shouldInvert
+            ? (state.preprocess === 'auto' ? '自動: ダーク反転正規化' : 'ダーク反転正規化')
+            : (state.preprocess === 'auto' ? '自動: ライト正規化' : 'ライト正規化');
+
+          // オートレベル正規化（どんな背景色でも純白255背景・純黒0文字へマッピング）
+          const effectiveBg = shouldInvert ? (255 - bgLum) : bgLum;
+          const effectiveText = shouldInvert ? (255 - p99) : p1;
+          const blackPoint = Math.min(effectiveText + 16, effectiveBg - 25);
+          const whitePoint = Math.max(effectiveBg - 10, blackPoint + 20);
+          const range = Math.max(1, whitePoint - blackPoint);
+
+          for (let i = 0, p = 0; i < data.length; i += 4, p++) {
+            const lum = shouldInvert ? (255 - lumArray[p]) : lumArray[p];
+            let norm = ((lum - blackPoint) / range) * 255;
+            norm = norm < 0 ? 0 : (norm > 255 ? 255 : norm);
+            data[i] = norm;
+            data[i + 1] = norm;
+            data[i + 2] = norm;
+            data[i + 3] = 255;
+          }
+
+          workCtx.putImageData(imageData, 0, 0);
+        }
+
+        // Tesseractの輪郭切り出し精度を高めるため、周囲に純白の余白（32px）を付与
+        const pad = 32;
+        const procCanvas = document.createElement('canvas');
+        procCanvas.width = scaledW + pad * 2;
+        procCanvas.height = scaledH + pad * 2;
+        const procCtx = procCanvas.getContext('2d');
+        procCtx.fillStyle = '#ffffff';
+        procCtx.fillRect(0, 0, procCanvas.width, procCanvas.height);
+        procCtx.drawImage(workCanvas, pad, pad);
+
+        const procDataUrl = procCanvas.toDataURL('image/png');
+        return { rawDataUrl, procDataUrl, procCanvas, modeLabel };
+      }
+
+      // OCR結果テキストの自動整形
+      function cleanRecognizedText(rawText) {
+        if (!rawText) return '';
+        let lines = rawText
+          .replace(/\r\n/g, '\n')
+          .split('\n')
+          .map(line => line.trim())
+          .filter(line => line.length > 0);
+
+        let text = state.joinLines ? lines.join(' ') : lines.join('\n');
+
+        if (state.removeJpSpaces) {
+          // 日本語文字（ひらがな・カタカナ・漢字・全角記号）間の不要な半角/全角スペースを除去
+          const jpChar = '[\\u3000-\\u303F\\u3040-\\u309F\\u30A0-\\u30FF\\u4E00-\\u9FFF\\uFF01-\\uFF60]';
+          const reJpBetween = new RegExp(`(${jpChar})[ \\t　]+(${jpChar})`, 'g');
+          // 連続するスペースを確実に除去するため2回適用
+          text = text.replace(reJpBetween, '$1$2').replace(reJpBetween, '$1$2');
+          // 日本語と英数字の間の過剰な連続スペースは1つに圧縮
+          text = text.replace(/[ \t]{2,}/g, ' ');
+        }
+
+        return text.trim();
+      }
 
       // ==========================================
       // Tesseract.js 並列スケジューラ管理＆OCR実行
@@ -1181,6 +1519,46 @@
       });
 
       // ページ全体への Ctrl+V / ⌘V 画像貼り付け対応
+      window.addEventListener('paste', (e) => {
+        const items = e.clipboardData && e.clipboardData.items;
+        if (!items) return;
+        const imageFiles = [];
+        for (const item of items) {
+          if (item.type && item.type.startsWith('image/')) {
+            const file = item.getAsFile();
+            if (file) imageFiles.push(file);
+          }
+        }
+        if (imageFiles.length > 0) {
+          e.preventDefault();
+          handleFiles(imageFiles);
+        }
+      });
+
+      // テキストエリア手動編集時の文字数＆バッチアイテム同期
+      els.resultText.addEventListener('input', () => {
+        updateCharCount();
+        if (state.batchItems.length === 1) {
+          state.batchItems[0].text = els.resultText.value;
+        }
+      });
+
+      // コピーボタン
+      els.copyBtn.addEventListener('click', async () => {
+        const text = els.resultText.value.trim();
+        if (!text) {
+          showToast('コピーするテキストがありません', 'info');
+          return;
+        }
+        const ok = await copyToClipboard(text);
+        if (ok) {
+          flashCopyStatus('✓ コピーしました');
+          showToast('クリップボードにコピーしました！', 'success');
+        } else {
+          showToast('コピーに失敗しました。テキストを選択してコピーしてください。', 'error');
+        }
+      });
+
       // 再認識ボタン（現在プレビュー中の画像を今の範囲で再認識）
       els.rerunBtn.addEventListener('click', () => {
         if (!state.currentImage) return;
